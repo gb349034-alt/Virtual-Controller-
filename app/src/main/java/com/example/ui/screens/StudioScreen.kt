@@ -15,12 +15,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -64,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -280,6 +285,7 @@ fun StudioScreen(
                 rightSideAsRightStick = settings.rightSideAsRightStick,
                 allowTextEditing = true,
                 uiStyle = settings.uiStyle,
+                hiddenButtonIds = settings.hiddenButtonIds,
                 layoutAdjustments = activeGamepadAdjustments,
                 onUpdateAdjustment = { btnId, adj ->
                     viewModel.updateGamepadAdjustment(settings.type, btnId, adj)
@@ -428,120 +434,155 @@ fun StudioScreen(
             }
         }
 
-        // Minimal corner floating control bubble + expandable layout/overlay toolbar
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 14.dp, bottom = 6.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
+        // Minimal corner floating control bubble + expandable layout/overlay toolbar (hideable & movable)
+        if (settings.enableSettingsButton) {
+            BoxWithConstraints(
                 modifier = Modifier
-                    .size(48.dp)
-                    .padding(6.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xE6FF8F00))
-                    .border(1.5.dp, Color.White, CircleShape)
-                    .testTag("studio_menu_bubble")
-                    .clickable { showToolbar = !showToolbar }
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = "Controller options",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+                val density = LocalDensity.current
+                val maxWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(100f)
+                val maxHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(100f)
+                val xDp = maxWidth * settings.settingsButtonXFrac
+                val yDp = maxHeight * settings.settingsButtonYFrac
 
-            AnimatedVisibility(visible = showToolbar) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xEB15171D),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                Box(
                     modifier = Modifier
-                        .padding(start = 6.dp, end = 12.dp)
+                        .offset(x = xDp, y = yDp)
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val newX = (settings.settingsButtonXFrac + dragAmount.x / maxWPx).coerceIn(0f, 0.95f)
+                                val newY = (settings.settingsButtonYFrac + dragAmount.y / maxHPx).coerceIn(0f, 0.95f)
+                                viewModel.setSettingsButtonPosition(newX, newY)
+                            }
+                        }
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = {
-                            viewModel.stopAllAutomation()
-                            onBack()
-                        }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to home",
-                                tint = Color.White
-                            )
-                        }
-                        ControllerType.entries.forEach { type ->
-                            FilterChip(
-                                selected = settings.type == type,
-                                onClick = {
-                                    editMode = false
-                                    fullScreenMouseOnly = false
-                                    viewModel.selectControllerType(type)
-                                },
-                                label = { Text(type.shortName, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            )
-                        }
-                        if (isCustomMode) {
-                            IconButton(onClick = { viewModel.resetControls(isPcMode) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = if (isPcMode) "Reset PC layout" else "Clear to mouse only",
-                                    tint = Color.White
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { showSaveLayoutDialog = true },
-                            modifier = Modifier.testTag("studio_save_layout_button")
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xE6FF8F00))
+                                .border(1.5.dp, Color.White, CircleShape)
+                                .testTag("studio_menu_bubble")
+                                .clickable { showToolbar = !showToolbar }
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = "Save current layout",
-                                tint = Color(0xFFFFD180)
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Controller options",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text(
-                            text = "${(settings.opacity * 100).toInt()}%",
-                            color = Color.White,
-                            fontSize = 11.sp
-                        )
-                        Slider(
-                            value = settings.opacity,
-                            onValueChange = { viewModel.setOpacity(it) },
-                            valueRange = 0.25f..1f,
-                            modifier = Modifier.width(76.dp)
-                        )
-                        IconButton(
-                            onClick = {
-                                if (!viewModel.startOverlayService()) {
-                                    val intent = Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:${context.packageName}")
+
+                        AnimatedVisibility(visible = showToolbar) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = Color(0xEB15171D),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .padding(start = 6.dp, end = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    IconButton(onClick = {
+                                        viewModel.stopAllAutomation()
+                                        onBack()
+                                    }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Back to home",
+                                            tint = Color.White
+                                        )
+                                    }
+                                    ControllerType.entries.forEach { type ->
+                                        FilterChip(
+                                            selected = settings.type == type,
+                                            onClick = {
+                                                editMode = false
+                                                fullScreenMouseOnly = false
+                                                viewModel.selectControllerType(type)
+                                            },
+                                            label = { Text(type.shortName, fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        )
+                                    }
+                                    if (isCustomMode) {
+                                        IconButton(onClick = { viewModel.resetControls(isPcMode) }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Refresh,
+                                                contentDescription = if (isPcMode) "Reset PC layout" else "Clear to mouse only",
+                                                tint = Color.White
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { showSaveLayoutDialog = true },
+                                        modifier = Modifier.testTag("studio_save_layout_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Save,
+                                            contentDescription = "Save current layout",
+                                            tint = Color(0xFFFFD180)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        text = "${(settings.opacity * 100).toInt()}%",
+                                        color = Color.White,
+                                        fontSize = 11.sp
                                     )
-                                    context.startActivity(intent)
+                                    Slider(
+                                        value = settings.opacity,
+                                        onValueChange = { viewModel.setOpacity(it) },
+                                        valueRange = 0.25f..1f,
+                                        modifier = Modifier.width(76.dp)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            if (!viewModel.startOverlayService()) {
+                                                val intent = Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:${context.packageName}")
+                                                )
+                                                context.startActivity(intent)
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Layers,
+                                            contentDescription = "Launch as overlay",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            showToolbar = false
+                                            viewModel.setEnableSettingsButton(false)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.VisibilityOff,
+                                            contentDescription = "Hide settings bubble",
+                                            tint = Color(0xFFFFB74D)
+                                        )
+                                    }
                                 }
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Layers,
-                                contentDescription = "Launch as overlay",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }

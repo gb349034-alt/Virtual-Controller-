@@ -257,6 +257,26 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         ControllerSettingsStore.setUiStyle(style)
     }
 
+    fun setEnableSettingsButton(enabled: Boolean) {
+        ControllerSettingsStore.setEnableSettingsButton(enabled)
+    }
+
+    fun setSettingsButtonPosition(x: Float, y: Float) {
+        ControllerSettingsStore.setSettingsButtonPosition(x, y)
+    }
+
+    fun toggleButtonHidden(buttonId: com.example.model.ButtonId) {
+        ControllerSettingsStore.toggleButtonHidden(buttonId)
+    }
+
+    fun selectAllButtons() {
+        ControllerSettingsStore.selectAllButtons()
+    }
+
+    fun deselectAllButtons() {
+        ControllerSettingsStore.deselectAllButtons()
+    }
+
     fun saveCurrentLayoutAs(name: String): SavedCustomLayout {
         return ControllerSettingsStore.saveCurrentLayoutAs(name)
     }

@@ -104,6 +104,7 @@ fun VirtualControllerSurface(
     rightSideAsRightStick: Boolean = false,
     allowTextEditing: Boolean = true,
     uiStyle: ControllerUiStyle = ControllerUiStyle.GEFORCE_NOW,
+    hiddenButtonIds: Set<ButtonId> = emptySet(),
     layoutAdjustments: Map<ButtonId, GamepadLayoutAdjustment> = emptyMap(),
     onUpdateAdjustment: ((ButtonId, GamepadLayoutAdjustment) -> Unit)? = null,
     onResetButton: ((ButtonId) -> Unit)? = null,
@@ -142,6 +143,100 @@ fun VirtualControllerSurface(
 
         fun adjFor(id: ButtonId): GamepadLayoutAdjustment =
             layoutAdjustments[id] ?: GamepadLayoutAdjustment()
+
+        fun isVisible(id: ButtonId): Boolean = !hiddenButtonIds.contains(id)
+
+        @Composable
+        fun EditableGamepadControl(
+            buttonId: ButtonId,
+            label: String,
+            adjustment: GamepadLayoutAdjustment,
+            editMode: Boolean,
+            isSelected: Boolean,
+            boxWPx: Float,
+            boxHPx: Float,
+            onSelect: () -> Unit,
+            onTapEdit: () -> Unit,
+            onUpdate: ((ButtonId, GamepadLayoutAdjustment) -> Unit)?,
+            modifier: Modifier = Modifier,
+            content: @Composable () -> Unit
+        ) {
+            if (hiddenButtonIds.contains(buttonId)) return
+            val latestAdj by rememberUpdatedState(adjustment)
+            val latestOnUpdate by rememberUpdatedState(onUpdate)
+            val latestOnSelect by rememberUpdatedState(onSelect)
+            val latestOnTapEdit by rememberUpdatedState(onTapEdit)
+            val density = LocalDensity.current
+            var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+            Box(
+                modifier = modifier
+                    .offset {
+                        IntOffset(
+                            x = (adjustment.offsetXFrac * boxWPx).roundToInt(),
+                            y = (adjustment.offsetYFrac * boxHPx).roundToInt()
+                        )
+                    }
+                    .onGloballyPositioned { coords = it }
+                    .then(
+                        if (editMode) {
+                            Modifier.border(
+                                width = if (isSelected) 2.5.dp else 1.25.dp,
+                                color = if (isSelected) Color(0xFF00E676) else EditBorderColor.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                content()
+                if (editMode) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .semantics { contentDescription = "Move or tap to customize $label" }
+                            .testTag("edit_${buttonId.name.lowercase()}")
+                            .pointerInput(buttonId, boxWPx, boxHPx) {
+                                val tapSlopPx = 8f * density.density
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    var totalMoved = 0f
+                                    var accDx = latestAdj.offsetXFrac
+                                    var accDy = latestAdj.offsetYFrac
+                                    var lastWindowPos = coords?.localToWindow(down.position) ?: down.position
+                                    latestOnSelect()
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) {
+                                            ch.consume()
+                                            break
+                                        }
+                                        val curWindowPos = coords?.localToWindow(ch.position) ?: ch.position
+                                        val delta = curWindowPos - lastWindowPos
+                                        lastWindowPos = curWindowPos
+                                        if (delta != Offset.Zero) {
+                                            totalMoved += hypot(delta.x, delta.y)
+                                            accDx = (accDx + delta.x / boxWPx).coerceIn(-0.6f, 0.6f)
+                                            accDy = (accDy + delta.y / boxHPx).coerceIn(-0.6f, 0.6f)
+                                            latestOnUpdate?.invoke(
+                                                buttonId,
+                                                latestAdj.copy(offsetXFrac = accDx, offsetYFrac = accDy)
+                                            )
+                                            ch.consume()
+                                        }
+                                    }
+                                    if (totalMoved < tapSlopPx) {
+                                        latestOnTapEdit()
+                                    }
+                                }
+                            }
+                    )
+                }
+            }
+        }
 
         val shoulderSize = (58f * u).coerceAtLeast(48f).dp
         val dpadBtnSize = (54f * u).coerceAtLeast(48f).dp
@@ -265,32 +360,34 @@ fun VirtualControllerSurface(
                 val ghStickCenterY = this@BoxWithConstraints.maxHeight - ghBottomStickPad - ghStickSize / 2f
 
                 // Top-center Home icon (keeps hide/show, double-tap Xbox, triple-tap Home, hold to customize!)
-                HomeGamepadButton(
-                    spec = profile.home,
-                    size = homeSize,
-                    isOverlayHidden = !controlsVisible,
-                    isEditingLayout = editMode,
-                    onPress = {
-                        if (editMode) {
-                            onDoneEditing?.invoke()
-                        } else if (onToggleControlsVisibility != null) {
-                            onToggleControlsVisibility()
-                        } else {
-                            onButtonPress(profile.home)
-                        }
-                    },
-                    onRelease = {
-                        if (onToggleControlsVisibility == null && !editMode) {
-                            onButtonRelease(profile.home)
-                        }
-                    },
-                    onDoubleTap = onHomeDoubleTap,
-                    onTripleTap = onHomeTripleTap,
-                    onLongPress = onHomeLongPress,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = (12f * u).dp)
-                )
+                if (!hiddenButtonIds.contains(profile.home.id)) {
+                    HomeGamepadButton(
+                        spec = profile.home,
+                        size = homeSize,
+                        isOverlayHidden = !controlsVisible,
+                        isEditingLayout = editMode,
+                        onPress = {
+                            if (editMode) {
+                                onDoneEditing?.invoke()
+                            } else if (onToggleControlsVisibility != null) {
+                                onToggleControlsVisibility()
+                            } else {
+                                onButtonPress(profile.home)
+                            }
+                        },
+                        onRelease = {
+                            if (onToggleControlsVisibility == null && !editMode) {
+                                onButtonRelease(profile.home)
+                            }
+                        },
+                        onDoubleTap = onHomeDoubleTap,
+                        onTripleTap = onHomeTripleTap,
+                        onLongPress = onHomeLongPress,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = (12f * u).dp)
+                    )
+                }
 
                 if (controlsVisible) {
                     // --- TOP LEFT STACK: LT (Wing), LB (Wing), L3 (Circle) ---
@@ -713,32 +810,34 @@ fun VirtualControllerSurface(
                 }
             }
 
-            HomeGamepadButton(
-                spec = profile.home,
-                size = homeSize,
-                isOverlayHidden = !controlsVisible,
-                isEditingLayout = editMode,
-                onPress = {
-                    if (editMode) {
-                        onDoneEditing?.invoke()
-                    } else if (onToggleControlsVisibility != null) {
-                        onToggleControlsVisibility()
-                    } else {
-                        onButtonPress(profile.home)
-                    }
-                },
-                onRelease = {
-                    if (onToggleControlsVisibility == null && !editMode) {
-                        onButtonRelease(profile.home)
-                    }
-                },
-                onDoubleTap = onHomeDoubleTap,
-                onTripleTap = onHomeTripleTap,
-                onLongPress = onHomeLongPress,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topClusterY)
-            )
+            if (!hiddenButtonIds.contains(profile.home.id)) {
+                HomeGamepadButton(
+                    spec = profile.home,
+                    size = homeSize,
+                    isOverlayHidden = !controlsVisible,
+                    isEditingLayout = editMode,
+                    onPress = {
+                        if (editMode) {
+                            onDoneEditing?.invoke()
+                        } else if (onToggleControlsVisibility != null) {
+                            onToggleControlsVisibility()
+                        } else {
+                            onButtonPress(profile.home)
+                        }
+                    },
+                    onRelease = {
+                        if (onToggleControlsVisibility == null && !editMode) {
+                            onButtonRelease(profile.home)
+                        }
+                    },
+                    onDoubleTap = onHomeDoubleTap,
+                    onTripleTap = onHomeTripleTap,
+                    onLongPress = onHomeLongPress,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topClusterY)
+                )
+            }
 
             if (controlsVisible) {
                 val startAdj = adjFor(profile.start.id)
@@ -1219,96 +1318,7 @@ private fun EditBarChip(
     }
 }
 
-@Composable
-private fun EditableGamepadControl(
-    buttonId: ButtonId,
-    label: String,
-    adjustment: GamepadLayoutAdjustment,
-    editMode: Boolean,
-    isSelected: Boolean,
-    boxWPx: Float,
-    boxHPx: Float,
-    onSelect: () -> Unit,
-    onTapEdit: () -> Unit,
-    onUpdate: ((ButtonId, GamepadLayoutAdjustment) -> Unit)?,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val latestAdj by rememberUpdatedState(adjustment)
-    val latestOnUpdate by rememberUpdatedState(onUpdate)
-    val latestOnSelect by rememberUpdatedState(onSelect)
-    val latestOnTapEdit by rememberUpdatedState(onTapEdit)
-    val density = LocalDensity.current
-    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    Box(
-        modifier = modifier
-            .offset {
-                IntOffset(
-                    x = (adjustment.offsetXFrac * boxWPx).roundToInt(),
-                    y = (adjustment.offsetYFrac * boxHPx).roundToInt()
-                )
-            }
-            .onGloballyPositioned { coords = it }
-            .then(
-                if (editMode) {
-                    Modifier.border(
-                        width = if (isSelected) 2.5.dp else 1.25.dp,
-                        color = if (isSelected) Color(0xFF00E676) else EditBorderColor.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            )
-    ) {
-        content()
-        if (editMode) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .semantics { contentDescription = "Move or tap to customize $label" }
-                    .testTag("edit_${buttonId.name.lowercase()}")
-                    .pointerInput(buttonId, boxWPx, boxHPx) {
-                        val tapSlopPx = 8f * density.density
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            var totalMoved = 0f
-                            var accDx = latestAdj.offsetXFrac
-                            var accDy = latestAdj.offsetYFrac
-                            var lastWindowPos = coords?.localToWindow(down.position) ?: down.position
-                            latestOnSelect()
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val ch = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!ch.pressed) {
-                                    ch.consume()
-                                    break
-                                }
-                                val curWindowPos = coords?.localToWindow(ch.position) ?: ch.position
-                                val delta = curWindowPos - lastWindowPos
-                                lastWindowPos = curWindowPos
-                                if (delta != Offset.Zero) {
-                                    totalMoved += hypot(delta.x, delta.y)
-                                    accDx = (accDx + delta.x / boxWPx).coerceIn(-0.6f, 0.6f)
-                                    accDy = (accDy + delta.y / boxHPx).coerceIn(-0.6f, 0.6f)
-                                    latestOnUpdate?.invoke(
-                                        buttonId,
-                                        latestAdj.copy(offsetXFrac = accDx, offsetYFrac = accDy)
-                                    )
-                                    ch.consume()
-                                }
-                            }
-                            if (totalMoved < tapSlopPx) {
-                                latestOnTapEdit()
-                            }
-                        }
-                    }
-            )
-        }
-    }
-}
 
 @Composable
 private fun CircleControllerButton(

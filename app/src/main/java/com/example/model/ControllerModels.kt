@@ -207,6 +207,12 @@ data class ControllerSettings(
     val rightSideAsRightStick: Boolean = false,
     // Controller visual theme/layout style (GeForce NOW vs Gamehub Emulator)
     val uiStyle: ControllerUiStyle = ControllerUiStyle.GEFORCE_NOW,
+    // Floating settings menu button visibility & draggable position
+    val enableSettingsButton: Boolean = true,
+    val settingsButtonXFrac: Float = 0.03f,
+    val settingsButtonYFrac: Float = 0.88f,
+    // Hidden gamepad buttons (toggled on/off in settings)
+    val hiddenButtonIds: Set<ButtonId> = emptySet(),
     // Live runtime toggles (not persisted)
     val turboArmed: Boolean = false,
     val holdArmed: Boolean = false,
@@ -361,6 +367,38 @@ object ControllerSettingsStore {
 
     fun setUiStyle(style: ControllerUiStyle) {
         _settings.update { it.copy(uiStyle = style) }
+        persistSettings()
+    }
+
+    fun setEnableSettingsButton(enabled: Boolean) {
+        _settings.update { it.copy(enableSettingsButton = enabled) }
+        persistSettings()
+    }
+
+    fun setSettingsButtonPosition(x: Float, y: Float) {
+        _settings.update { it.copy(settingsButtonXFrac = x, settingsButtonYFrac = y) }
+        persistSettings()
+    }
+
+    fun toggleButtonHidden(buttonId: ButtonId) {
+        _settings.update { s ->
+            val next = if (s.hiddenButtonIds.contains(buttonId)) {
+                s.hiddenButtonIds - buttonId
+            } else {
+                s.hiddenButtonIds + buttonId
+            }
+            s.copy(hiddenButtonIds = next)
+        }
+        persistSettings()
+    }
+
+    fun selectAllButtons() {
+        _settings.update { it.copy(hiddenButtonIds = emptySet()) }
+        persistSettings()
+    }
+
+    fun deselectAllButtons() {
+        _settings.update { it.copy(hiddenButtonIds = ButtonId.entries.toSet()) }
         persistSettings()
     }
 

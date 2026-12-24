@@ -312,6 +312,10 @@ object CustomLayoutStorage {
             put("volumeButtonRestoresTouch", settings.volumeButtonRestoresTouch)
             put("rightSideAsRightStick", settings.rightSideAsRightStick)
             put("uiStyle", settings.uiStyle.name)
+            put("enableSettingsButton", settings.enableSettingsButton)
+            put("settingsButtonXFrac", settings.settingsButtonXFrac.toDouble())
+            put("settingsButtonYFrac", settings.settingsButtonYFrac.toDouble())
+            put("hiddenButtonIds", JSONArray().apply { settings.hiddenButtonIds.forEach { put(it.name) } })
         }
         prefs(context).edit().putString(KEY_SETTINGS, json.toString()).apply()
     }
@@ -342,7 +346,18 @@ object CustomLayoutStorage {
                 rightSideAsRightStick = o.optBoolean("rightSideAsRightStick", false),
                 uiStyle = runCatching {
                     ControllerUiStyle.valueOf(o.optString("uiStyle"))
-                }.getOrDefault(ControllerUiStyle.GEFORCE_NOW)
+                }.getOrDefault(ControllerUiStyle.GEFORCE_NOW),
+                enableSettingsButton = o.optBoolean("enableSettingsButton", true),
+                settingsButtonXFrac = o.optDouble("settingsButtonXFrac", 0.03).toFloat().coerceIn(0f, 0.95f),
+                settingsButtonYFrac = o.optDouble("settingsButtonYFrac", 0.88).toFloat().coerceIn(0f, 0.95f),
+                hiddenButtonIds = runCatching {
+                    val arr = o.optJSONArray("hiddenButtonIds") ?: JSONArray()
+                    buildSet {
+                        for (i in 0 until arr.length()) {
+                            runCatching { add(ButtonId.valueOf(arr.getString(i))) }
+                        }
+                    }
+                }.getOrDefault(emptySet())
             )
         } catch (_: Throwable) {
             ControllerSettings()

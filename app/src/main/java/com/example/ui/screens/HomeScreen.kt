@@ -82,6 +82,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import com.example.model.ButtonId
 import com.example.model.ControllerProfile
 import com.example.model.ControllerType
 import com.example.model.ControllerUiStyle
@@ -418,6 +422,7 @@ fun HomeScreen(
                             scale = 0.85f,
                             backgroundColor = Color.Black,
                             uiStyle = settings.uiStyle,
+                            hiddenButtonIds = settings.hiddenButtonIds,
                             layoutAdjustments = gamepadLayouts[settings.type].orEmpty(),
                             onButtonPress = { spec ->
                                 viewModel.setButtonPressed(spec.keyCode, true, spec.label)
@@ -1077,6 +1082,176 @@ fun HomeScreen(
                                 ),
                                 modifier = Modifier.testTag("style_chip_${style.name.lowercase()}")
                             )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Show Orange Settings Bubble",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                "Displays the floating orange settings button on the controller. You can drag it anywhere or hide it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.enableSettingsButton,
+                            onCheckedChange = { viewModel.setEnableSettingsButton(it) },
+                            modifier = Modifier.testTag("switch_settings_bubble")
+                        )
+                    }
+                }
+            }
+
+            // === CONTROLLER BUTTON VISIBILITY (TOGGLE ON/OFF & SELECT ALL) ===
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Checklist,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Controller Button Visibility",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        ) {
+                            val activeCount = ButtonId.entries.size - settings.hiddenButtonIds.size
+                            Text(
+                                text = "$activeCount / ${ButtonId.entries.size} Active",
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Toggle buttons you want and don't want on your layout (e.g. turn off R Stick and A). Turn them back on anytime, or use Select All / Deselect All.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.selectAllButtons() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("select_all_buttons")
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Select All")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.deselectAllButtons() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("deselect_all_buttons")
+                        ) {
+                            Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Deselect All")
+                        }
+                    }
+
+                    val buttonGroups = listOf(
+                        "Sticks & Clicks" to listOf(
+                            ButtonId.LEFT_STICK to "Left Stick",
+                            ButtonId.RIGHT_STICK to "Right Stick (R Stick)",
+                            ButtonId.BTN_L3 to "L3 (Click)",
+                            ButtonId.BTN_R3 to "R3 (Click)"
+                        ),
+                        "Face Buttons" to listOf(
+                            ButtonId.BTN_A to "A Button",
+                            ButtonId.BTN_B to "B Button",
+                            ButtonId.BTN_X to "X Button",
+                            ButtonId.BTN_Y to "Y Button"
+                        ),
+                        "Bumpers & Triggers" to listOf(
+                            ButtonId.BTN_L1 to "LB (L1)",
+                            ButtonId.BTN_R1 to "RB (R1)",
+                            ButtonId.BTN_L2 to "LT (L2)",
+                            ButtonId.BTN_R2 to "RT (R2)"
+                        ),
+                        "D-Pad" to listOf(
+                            ButtonId.DPAD_UP to "D-Pad Up",
+                            ButtonId.DPAD_DOWN to "D-Pad Down",
+                            ButtonId.DPAD_LEFT to "D-Pad Left",
+                            ButtonId.DPAD_RIGHT to "D-Pad Right"
+                        ),
+                        "System & Menu" to listOf(
+                            ButtonId.BTN_SELECT to "Select / View",
+                            ButtonId.BTN_START to "Start / Menu",
+                            ButtonId.BTN_HOME to "Home / Xbox"
+                        )
+                    )
+
+                    buttonGroups.forEach { (groupTitle, buttons) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = groupTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                buttons.forEach { (btnId, label) ->
+                                    val isVisible = !settings.hiddenButtonIds.contains(btnId)
+                                    FilterChip(
+                                        selected = isVisible,
+                                        onClick = { viewModel.toggleButtonHidden(btnId) },
+                                        label = { Text(label, fontSize = 11.sp) },
+                                        leadingIcon = {
+                                            if (isVisible) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        modifier = Modifier.testTag("toggle_btn_${btnId.name.lowercase()}")
+                                    )
+                                }
+                            }
                         }
                     }
                 }

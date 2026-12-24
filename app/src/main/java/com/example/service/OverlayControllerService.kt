@@ -31,11 +31,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,8 +76,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -619,6 +624,7 @@ private fun OverlayRootContent(
                 rightSideAsRightStick = settings.rightSideAsRightStick,
                 allowTextEditing = false,
                 uiStyle = settings.uiStyle,
+                hiddenButtonIds = settings.hiddenButtonIds,
                 layoutAdjustments = activeGamepadAdjustments,
                 onUpdateAdjustment = { btnId, adj ->
                     ControllerSettingsStore.updateGamepadAdjustment(settings.type, btnId, adj)
@@ -752,112 +758,145 @@ private fun OverlayRootContent(
             }
         }
 
-        // Subtle floating orange menu bubble (hidden automatically when middle icon hides overlays)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 12.dp, top = 8.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .padding(6.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (shizukuState.isAuthorized) Color(0xD9FF8F00) else Color(0xD9D84315)
-                    )
-                    .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
-                    .clickable { showMenu = !showMenu }
+        // Subtle floating orange menu bubble (hideable & movable)
+        if (settings.enableSettingsButton) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
             ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = "Overlay controls menu",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+                val density = LocalDensity.current
+                val maxWPx = with(density) { maxWidth.toPx() }.coerceAtLeast(100f)
+                val maxHPx = with(density) { maxHeight.toPx() }.coerceAtLeast(100f)
+                val xDp = maxWidth * settings.settingsButtonXFrac
+                val yDp = maxHeight * settings.settingsButtonYFrac
 
-            AnimatedVisibility(visible = showMenu) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xEB15171D),
-                    border = BorderStroke(
-                        1.dp,
-                        Color.White.copy(alpha = 0.25f)
-                    ),
-                    modifier = Modifier.padding(start = 6.dp, end = 12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        ControllerType.entries.forEach { type ->
-                            FilterChip(
-                                selected = settings.type == type,
-                                onClick = {
-                                    editMode = false
-                                    fullScreenMouseOnly = false
-                                    ControllerSettingsStore.setType(type)
-                                    if (shizukuState.isAuthorized) {
-                                        ShizukuHelper.connectVirtualController(type)
-                                    }
-                                },
-                                label = { Text(type.shortName, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(0xFFFF8F00),
-                                    selectedLabelColor = Color.Black
-                                )
-                            )
-                        }
-                        if (isCustomMode) {
-                            IconButton(onClick = { ControllerSettingsStore.resetControls(isPcMode) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = if (isPcMode) "Reset PC layout" else "Clear to mouse only",
-                                    tint = Color.White
-                                )
+                Box(
+                    modifier = Modifier
+                        .offset(x = xDp, y = yDp)
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val newX = (settings.settingsButtonXFrac + dragAmount.x / maxWPx).coerceIn(0f, 0.95f)
+                                val newY = (settings.settingsButtonYFrac + dragAmount.y / maxHPx).coerceIn(0f, 0.95f)
+                                ControllerSettingsStore.setSettingsButtonPosition(newX, newY)
                             }
                         }
-                        IconButton(onClick = {
-                            ControllerSettingsStore.saveCurrentLayoutAs("${settings.type.shortName} Overlay")
-                            onVibrate()
-                            Toast.makeText(
-                                context,
-                                "Saved ${settings.type.shortName} layout",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }) {
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (shizukuState.isAuthorized) Color(0xD9FF8F00) else Color(0xD9D84315)
+                                )
+                                .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                .clickable { showMenu = !showMenu }
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = "Save current layout",
-                                tint = Color(0xFFFFD180)
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Overlay controls menu",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Slider(
-                            value = settings.opacity,
-                            onValueChange = { ControllerSettingsStore.setOpacity(it) },
-                            valueRange = 0.25f..1f,
-                            modifier = Modifier.width(82.dp)
-                        )
-                        IconButton(onClick = ::collapseOverlay) {
-                            Icon(
-                                imageVector = Icons.Default.VisibilityOff,
-                                contentDescription = "Hide all overlays except center controller icon",
-                                tint = Color.White
-                            )
-                        }
-                        IconButton(onClick = onClose) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close overlay",
-                                tint = Color(0xFFFF5252)
-                            )
+
+                        AnimatedVisibility(visible = showMenu) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = Color(0xEB15171D),
+                                border = BorderStroke(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier.padding(start = 6.dp, end = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    ControllerType.entries.forEach { type ->
+                                        FilterChip(
+                                            selected = settings.type == type,
+                                            onClick = {
+                                                editMode = false
+                                                fullScreenMouseOnly = false
+                                                ControllerSettingsStore.setType(type)
+                                                if (shizukuState.isAuthorized) {
+                                                    ShizukuHelper.connectVirtualController(type)
+                                                }
+                                            },
+                                            label = { Text(type.shortName, fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = Color(0xFFFF8F00),
+                                                selectedLabelColor = Color.Black
+                                            )
+                                        )
+                                    }
+                                    if (isCustomMode) {
+                                        IconButton(onClick = { ControllerSettingsStore.resetControls(isPcMode) }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Refresh,
+                                                contentDescription = if (isPcMode) "Reset PC layout" else "Clear to mouse only",
+                                                tint = Color.White
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = {
+                                        ControllerSettingsStore.saveCurrentLayoutAs("${settings.type.shortName} Overlay")
+                                        onVibrate()
+                                        Toast.makeText(
+                                            context,
+                                            "Saved ${settings.type.shortName} layout",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Save,
+                                            contentDescription = "Save current layout",
+                                            tint = Color(0xFFFFD180)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Slider(
+                                        value = settings.opacity,
+                                        onValueChange = { ControllerSettingsStore.setOpacity(it) },
+                                        valueRange = 0.25f..1f,
+                                        modifier = Modifier.width(82.dp)
+                                    )
+                                    IconButton(onClick = ::collapseOverlay) {
+                                        Icon(
+                                            imageVector = Icons.Default.VisibilityOff,
+                                            contentDescription = "Hide all overlays except center controller icon",
+                                            tint = Color.White
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        showMenu = false
+                                        ControllerSettingsStore.setEnableSettingsButton(false)
+                                        Toast.makeText(context, "Settings bubble hidden. Re-enable in VirtController app.", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(
+                                            imageVector = Icons.Default.VisibilityOff,
+                                            contentDescription = "Hide orange settings bubble",
+                                            tint = Color(0xFFFFB74D)
+                                        )
+                                    }
+                                    IconButton(onClick = onClose) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Close overlay",
+                                            tint = Color(0xFFFF5252)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
