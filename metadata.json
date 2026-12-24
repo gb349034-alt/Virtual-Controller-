@@ -1,0 +1,6 @@
+{
+  "name": "VirtController",
+  "description": "Virtual Gamepad Controller with Xbox, Switch, and PlayStation layouts, Shizuku integration, and floating overlay for games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
