@@ -168,11 +168,31 @@ object KeyboardCatalog {
             add(KeyOption(label, code, ControlActionType.GAMEPAD_BUTTON, "Gamepad"))
         }
 
+        // TV Remote & Phone keys
+        val tvPhoneKeys = listOf(
+            "VOL +" to KeyEvent.KEYCODE_VOLUME_UP,
+            "VOL -" to KeyEvent.KEYCODE_VOLUME_DOWN,
+            "MUTE" to KeyEvent.KEYCODE_VOLUME_MUTE,
+            "CH +" to KeyEvent.KEYCODE_CHANNEL_UP,
+            "CH -" to KeyEvent.KEYCODE_CHANNEL_DOWN,
+            "TV POWER" to KeyEvent.KEYCODE_TV_POWER,
+            "OK / CENTER" to KeyEvent.KEYCODE_DPAD_CENTER,
+            "CALL (ON)" to KeyEvent.KEYCODE_CALL,
+            "END (BACK)" to KeyEvent.KEYCODE_ENDCALL,
+            "REWIND" to KeyEvent.KEYCODE_MEDIA_REWIND,
+            "PLAY/PAUSE" to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            "FAST FWD" to KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            "VOICE / MIC" to KeyEvent.KEYCODE_VOICE_ASSIST
+        )
+        tvPhoneKeys.forEach { (label, code) ->
+            add(KeyOption(label, code, ControlActionType.KEYBOARD_KEY, "TV & Phone"))
+        }
+
         // Unbound slot
         add(KeyOption("NONE", KeyEvent.KEYCODE_UNKNOWN, ControlActionType.NONE, "System"))
     }
 
-    val categories: List<String> = listOf("Letters", "Numbers", "Function", "System", "Symbols", "Mouse", "Gamepad")
+    val categories: List<String> = listOf("Letters", "Numbers", "Function", "System", "Symbols", "Mouse", "Gamepad", "TV & Phone")
 
     /**
      * Default PC Mode layout matching the user's attached screenshot:

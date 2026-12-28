@@ -14,7 +14,9 @@ enum class ControllerType(val displayName: String, val shortName: String) {
     PLAYSTATION("PlayStation DualSense", "PS"),
     SWITCH("Nintendo Switch Pro", "Switch"),
     PC("PC Mode", "PC"),
-    KEYBOARD_MOUSE("Keyboard & Mouse", "KB/M")
+    KEYBOARD_MOUSE("Keyboard & Mouse", "KB/M"),
+    ROKU_REMOTE("Roku TV Remote", "Roku Remote"),
+    RETRO_PHONE("Retro Phone (Nokia)", "Retro Phone")
 }
 
 enum class ControllerUiStyle(val displayName: String, val shortName: String, val description: String) {

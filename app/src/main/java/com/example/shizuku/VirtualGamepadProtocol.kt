@@ -325,17 +325,24 @@ object VirtualGamepadProtocol {
         ControllerType.SWITCH.ordinal -> "VirtController Switch Pro"
         ControllerType.PC.ordinal -> "VirtController PC Keyboard & Mouse"
         ControllerType.KEYBOARD_MOUSE.ordinal -> "VirtController Keyboard & Mouse"
+        ControllerType.ROKU_REMOTE.ordinal -> "VirtController Roku Remote"
+        ControllerType.RETRO_PHONE.ordinal -> "VirtController Retro Phone"
         else -> "VirtController Xbox"
     }
 
     fun productIdForType(typeOrdinal: Int): Int = when (typeOrdinal) {
         ControllerType.PLAYSTATION.ordinal -> 0x5602
         ControllerType.SWITCH.ordinal -> 0x5603
+        ControllerType.ROKU_REMOTE.ordinal -> 0x5604
+        ControllerType.RETRO_PHONE.ordinal -> 0x5605
         else -> 0x5601
     }
 
     fun isKeyboardMouseType(typeOrdinal: Int): Boolean =
-        typeOrdinal == ControllerType.PC.ordinal || typeOrdinal == ControllerType.KEYBOARD_MOUSE.ordinal
+        typeOrdinal == ControllerType.PC.ordinal ||
+        typeOrdinal == ControllerType.KEYBOARD_MOUSE.ordinal ||
+        typeOrdinal == ControllerType.ROKU_REMOTE.ordinal ||
+        typeOrdinal == ControllerType.RETRO_PHONE.ordinal
 
     /**
      * Builds exact binary `struct uhid_event` for UHID_CREATE2 (type 11) with any HID descriptor.

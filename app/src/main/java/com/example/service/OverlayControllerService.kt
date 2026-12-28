@@ -106,6 +106,8 @@ import com.example.ui.components.ButtonEditorPanel
 import com.example.ui.components.CustomInputSurface
 import com.example.ui.components.HomeGamepadButton
 import com.example.ui.components.KeyboardBuilderPanel
+import com.example.ui.components.RetroPhoneSurface
+import com.example.ui.components.RokuRemoteSurface
 import com.example.ui.components.SpecialActionRow
 import com.example.ui.components.VirtualControllerSurface
 import kotlin.math.roundToInt
@@ -568,101 +570,134 @@ private fun OverlayRootContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (isCustomMode) {
-            CustomInputSurface(
-                items = activeCustomItems,
-                opacity = settings.opacity,
-                scale = settings.scale,
-                mouseSensitivity = settings.mouseSensitivity,
-                backgroundColor = Color.Transparent,
-                controlsVisible = true,
-                editMode = editMode,
-                fullScreenMouseOnly = fullScreenMouseOnly,
-                showEmptyMouseHint = settings.type == ControllerType.KEYBOARD_MOUSE,
-                uiStyle = settings.uiStyle,
-                onToggleControlsVisibility = ::collapseOverlay,
-                onHomeLongPress = ::toggleCustomizeMode,
-                onHomeDoubleTap = ::triggerXboxButton,
-                onHomeTripleTap = ::triggerAndroidHome,
-                onActionPress = { type, keyCode, label ->
-                    if (type != ControlActionType.NONE) onVibrate()
-                    ShizukuHelper.handleActionPress(type, keyCode, label)
-                },
-                onActionRelease = { type, keyCode, label ->
-                    ShizukuHelper.handleActionRelease(type, keyCode, label)
-                },
-                onMouseMove = { dx, dy, maxW, maxH ->
-                    ShizukuHelper.sendMouseMove(dx, dy, maxW, maxH)
-                },
-                onMouseClick = { btn, pressed ->
-                    if (pressed) onVibrate()
-                    val label = when (btn) {
-                        1 -> "LMB"
-                        2 -> "RMB"
-                        else -> "MMB"
+        when (settings.type) {
+            ControllerType.ROKU_REMOTE -> {
+                RokuRemoteSurface(
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    backgroundColor = Color.Transparent,
+                    controlsVisible = true,
+                    onActionPress = { actionType, keyCode, label ->
+                        onVibrate()
+                        ShizukuHelper.handleActionPress(actionType, keyCode, label)
+                    },
+                    onActionRelease = { actionType, keyCode, label ->
+                        ShizukuHelper.handleActionRelease(actionType, keyCode, label)
                     }
-                    ShizukuHelper.sendMouseButton(btn, pressed, label)
-                },
-                onMouseScroll = { scroll ->
-                    ShizukuHelper.sendMouseScroll(scroll)
-                },
-                onUpdateItem = { updated ->
-                    ControllerSettingsStore.updateControl(isPcMode, updated)
-                },
-                onEditItem = { item ->
-                    editingItem = item
-                }
-            )
-        } else {
-            VirtualControllerSurface(
-                profile = profile,
-                opacity = settings.opacity,
-                scale = settings.scale,
-                backgroundColor = Color.Transparent,
-                controlsVisible = true,
-                editMode = editMode,
-                rightSideAsRightStick = settings.rightSideAsRightStick,
-                allowTextEditing = false,
-                uiStyle = settings.uiStyle,
-                hiddenButtonIds = settings.hiddenButtonIds,
-                layoutAdjustments = activeGamepadAdjustments,
-                onUpdateAdjustment = { btnId, adj ->
-                    ControllerSettingsStore.updateGamepadAdjustment(settings.type, btnId, adj)
-                },
-                onResetButton = { btnId ->
-                    ControllerSettingsStore.resetGamepadButton(settings.type, btnId)
-                },
-                onResetAll = {
-                    ControllerSettingsStore.resetGamepadLayout(settings.type)
-                },
-                onQuickSave = {
-                    ControllerSettingsStore.saveCurrentLayoutAs("${settings.type.shortName} Overlay")
-                    onVibrate()
-                    Toast.makeText(
-                        context,
-                        "Saved ${settings.type.shortName} layout",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                onDoneEditing = { editMode = false },
-                onToggleControlsVisibility = ::collapseOverlay,
-                onHomeLongPress = ::toggleCustomizeMode,
-                onHomeDoubleTap = ::triggerXboxButton,
-                onHomeTripleTap = ::triggerAndroidHome,
-                onButtonPress = { spec ->
-                    onVibrate()
-                    ShizukuHelper.handleActionPress(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
-                },
-                onButtonRelease = { spec ->
-                    ShizukuHelper.handleActionRelease(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
-                },
-                onStickMove = { isLeft, x, y ->
-                    ShizukuHelper.updateAnalogStick(isLeft, x, y)
-                },
-                onStickRelease = { isLeft ->
-                    ShizukuHelper.releaseAnalogStick(isLeft)
-                }
-            )
+                )
+            }
+            ControllerType.RETRO_PHONE -> {
+                RetroPhoneSurface(
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    backgroundColor = Color.Transparent,
+                    controlsVisible = true,
+                    onActionPress = { actionType, keyCode, label ->
+                        onVibrate()
+                        ShizukuHelper.handleActionPress(actionType, keyCode, label)
+                    },
+                    onActionRelease = { actionType, keyCode, label ->
+                        ShizukuHelper.handleActionRelease(actionType, keyCode, label)
+                    }
+                )
+            }
+            ControllerType.PC, ControllerType.KEYBOARD_MOUSE -> {
+                CustomInputSurface(
+                    items = activeCustomItems,
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    mouseSensitivity = settings.mouseSensitivity,
+                    backgroundColor = Color.Transparent,
+                    controlsVisible = true,
+                    editMode = editMode,
+                    fullScreenMouseOnly = fullScreenMouseOnly,
+                    showEmptyMouseHint = settings.type == ControllerType.KEYBOARD_MOUSE,
+                    uiStyle = settings.uiStyle,
+                    onToggleControlsVisibility = ::collapseOverlay,
+                    onHomeLongPress = ::toggleCustomizeMode,
+                    onHomeDoubleTap = ::triggerXboxButton,
+                    onHomeTripleTap = ::triggerAndroidHome,
+                    onActionPress = { type, keyCode, label ->
+                        if (type != ControlActionType.NONE) onVibrate()
+                        ShizukuHelper.handleActionPress(type, keyCode, label)
+                    },
+                    onActionRelease = { type, keyCode, label ->
+                        ShizukuHelper.handleActionRelease(type, keyCode, label)
+                    },
+                    onMouseMove = { dx, dy, maxW, maxH ->
+                        ShizukuHelper.sendMouseMove(dx, dy, maxW, maxH)
+                    },
+                    onMouseClick = { btn, pressed ->
+                        if (pressed) onVibrate()
+                        val label = when (btn) {
+                            1 -> "LMB"
+                            2 -> "RMB"
+                            else -> "MMB"
+                        }
+                        ShizukuHelper.sendMouseButton(btn, pressed, label)
+                    },
+                    onMouseScroll = { scroll ->
+                        ShizukuHelper.sendMouseScroll(scroll)
+                    },
+                    onUpdateItem = { updated ->
+                        ControllerSettingsStore.updateControl(isPcMode, updated)
+                    },
+                    onEditItem = { item ->
+                        editingItem = item
+                    }
+                )
+            }
+            else -> {
+                VirtualControllerSurface(
+                    profile = profile,
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    backgroundColor = Color.Transparent,
+                    controlsVisible = true,
+                    editMode = editMode,
+                    rightSideAsRightStick = settings.rightSideAsRightStick,
+                    allowTextEditing = false,
+                    uiStyle = settings.uiStyle,
+                    hiddenButtonIds = settings.hiddenButtonIds,
+                    layoutAdjustments = activeGamepadAdjustments,
+                    onUpdateAdjustment = { btnId, adj ->
+                        ControllerSettingsStore.updateGamepadAdjustment(settings.type, btnId, adj)
+                    },
+                    onResetButton = { btnId ->
+                        ControllerSettingsStore.resetGamepadButton(settings.type, btnId)
+                    },
+                    onResetAll = {
+                        ControllerSettingsStore.resetGamepadLayout(settings.type)
+                    },
+                    onQuickSave = {
+                        ControllerSettingsStore.saveCurrentLayoutAs("${settings.type.shortName} Overlay")
+                        onVibrate()
+                        Toast.makeText(
+                            context,
+                            "Saved ${settings.type.shortName} layout",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onDoneEditing = { editMode = false },
+                    onToggleControlsVisibility = ::collapseOverlay,
+                    onHomeLongPress = ::toggleCustomizeMode,
+                    onHomeDoubleTap = ::triggerXboxButton,
+                    onHomeTripleTap = ::triggerAndroidHome,
+                    onButtonPress = { spec ->
+                        onVibrate()
+                        ShizukuHelper.handleActionPress(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
+                    },
+                    onButtonRelease = { spec ->
+                        ShizukuHelper.handleActionRelease(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
+                    },
+                    onStickMove = { isLeft, x, y ->
+                        ShizukuHelper.updateAnalogStick(isLeft, x, y)
+                    },
+                    onStickRelease = { isLeft ->
+                        ShizukuHelper.releaseAnalogStick(isLeft)
+                    }
+                )
+            }
         }
 
         // Settings-gated T (Turbo), HOLD, AFK, and NO TOUCH chips tucked cleanly below the middle icon

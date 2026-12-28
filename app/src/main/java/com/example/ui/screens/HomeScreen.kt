@@ -91,6 +91,8 @@ import com.example.model.ControllerType
 import com.example.model.ControllerUiStyle
 import com.example.ui.components.AfkKeyPickerDialog
 import com.example.ui.components.CustomInputSurface
+import com.example.ui.components.RetroPhoneSurface
+import com.example.ui.components.RokuRemoteSurface
 import com.example.ui.components.SaveLayoutDialog
 import com.example.ui.components.VirtualControllerSurface
 import com.example.viewmodel.ControllerViewModel
@@ -387,57 +389,84 @@ fun HomeScreen(
                     }
                 }
 
-                // Miniature live interactive landscape preview
+                // Miniature live interactive preview
+                val isVerticalMode = settings.type == ControllerType.ROKU_REMOTE ||
+                    settings.type == ControllerType.RETRO_PHONE
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(2.15f)
+                        .aspectRatio(if (isVerticalMode) 1.25f else 2.15f)
                         .clip(RoundedCornerShape(18.dp))
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                 ) {
-                    val isCustomMode = settings.type == ControllerType.PC ||
-                        settings.type == ControllerType.KEYBOARD_MOUSE
-                    if (isCustomMode) {
-                        val isPc = settings.type == ControllerType.PC
-                        CustomInputSurface(
-                            items = if (isPc) pcControls else kbmControls,
-                            opacity = settings.opacity,
-                            scale = 0.72f,
-                            mouseSensitivity = settings.mouseSensitivity,
-                            backgroundColor = Color.Black,
-                            showEmptyMouseHint = !isPc,
-                            uiStyle = settings.uiStyle,
-                            onActionPress = { t, k, l -> viewModel.handleActionPress(t, k, l) },
-                            onActionRelease = { t, k, l -> viewModel.handleActionRelease(t, k, l) },
-                            onMouseMove = { dx, dy, mw, mh -> viewModel.sendMouseMove(dx, dy, mw, mh) },
-                            onMouseClick = { b, p -> viewModel.sendMouseButton(b, p) },
-                            onMouseScroll = { s -> viewModel.sendMouseScroll(s) },
-                            onUpdateItem = { item -> viewModel.updateControl(isPc, item) },
-                            onEditItem = {}
-                        )
-                    } else {
-                        VirtualControllerSurface(
-                            profile = activeProfile,
-                            opacity = settings.opacity,
-                            scale = 0.85f,
-                            backgroundColor = Color.Black,
-                            uiStyle = settings.uiStyle,
-                            hiddenButtonIds = settings.hiddenButtonIds,
-                            layoutAdjustments = gamepadLayouts[settings.type].orEmpty(),
-                            onButtonPress = { spec ->
-                                viewModel.setButtonPressed(spec.keyCode, true, spec.label)
-                            },
-                            onButtonRelease = { spec ->
-                                viewModel.setButtonPressed(spec.keyCode, false, spec.label)
-                            },
-                            onStickMove = { isLeft, x, y ->
-                                viewModel.updateAnalogStick(isLeft, x, y)
-                            },
-                            onStickRelease = { isLeft ->
-                                viewModel.releaseAnalogStick(isLeft)
-                            }
-                        )
+                    when (settings.type) {
+                        ControllerType.ROKU_REMOTE -> {
+                            RokuRemoteSurface(
+                                opacity = settings.opacity,
+                                scale = 0.85f,
+                                backgroundColor = Color.Black,
+                                onActionPress = { t, k, l -> viewModel.handleActionPress(t, k, l) },
+                                onActionRelease = { t, k, l -> viewModel.handleActionRelease(t, k, l) }
+                            )
+                        }
+                        ControllerType.RETRO_PHONE -> {
+                            RetroPhoneSurface(
+                                opacity = settings.opacity,
+                                scale = 0.85f,
+                                backgroundColor = Color.Black,
+                                onActionPress = { t, k, l -> viewModel.handleActionPress(t, k, l) },
+                                onActionRelease = { t, k, l -> viewModel.handleActionRelease(t, k, l) }
+                            )
+                        }
+                        ControllerType.PC, ControllerType.KEYBOARD_MOUSE -> {
+                            val isPc = settings.type == ControllerType.PC
+                            CustomInputSurface(
+                                items = if (isPc) pcControls else kbmControls,
+                                opacity = settings.opacity,
+                                scale = 0.72f,
+                                mouseSensitivity = settings.mouseSensitivity,
+                                backgroundColor = Color.Black,
+                                showEmptyMouseHint = !isPc,
+                                uiStyle = settings.uiStyle,
+                                onActionPress = { t, k, l -> viewModel.handleActionPress(t, k, l) },
+                                onActionRelease = { t, k, l -> viewModel.handleActionRelease(t, k, l) },
+                                onMouseMove = { dx, dy, mw, mh -> viewModel.sendMouseMove(dx, dy, mw, mh) },
+                                onMouseClick = { b, p -> viewModel.sendMouseButton(b, p) },
+                                onMouseScroll = { s -> viewModel.sendMouseScroll(s) },
+                                onUpdateItem = { item -> viewModel.updateControl(isPc, item) },
+                                onEditItem = {}
+                            )
+                        }
+                        else -> {
+                            VirtualControllerSurface(
+                                profile = activeProfile,
+                                opacity = settings.opacity,
+                                scale = 0.85f,
+                                backgroundColor = Color.Black,
+                                uiStyle = settings.uiStyle,
+                                hiddenButtonIds = settings.hiddenButtonIds,
+                                layoutAdjustments = gamepadLayouts[settings.type].orEmpty(),
+                                onButtonPress = { spec ->
+                                    viewModel.setButtonPressed(spec.keyCode, true, spec.label)
+                                },
+                                onButtonRelease = { spec ->
+                                    viewModel.setButtonPressed(spec.keyCode, false, spec.label)
+                                },
+                                onStickMove = { isLeft, x, y ->
+                                    viewModel.updateAnalogStick(isLeft, x, y)
+                                },
+                                onStickRelease = { isLeft ->
+                                    viewModel.releaseAnalogStick(isLeft)
+                                }
+                            )
+                        }
                     }
+                }
+
+                val studioButtonLabel = when (settings.type) {
+                    ControllerType.ROKU_REMOTE -> "Open Full-Screen Roku TV Remote"
+                    ControllerType.RETRO_PHONE -> "Open Retro Phone Mode"
+                    else -> "Open Full-Screen Controller (Landscape)"
                 }
 
                 Button(
@@ -450,7 +479,7 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Default.Gamepad, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open Full-Screen Controller (Landscape)")
+                    Text(studioButtonLabel)
                 }
             }
 

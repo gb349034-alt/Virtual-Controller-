@@ -84,6 +84,8 @@ import com.example.shizuku.ShizukuHelper
 import com.example.ui.components.ButtonEditorDialog
 import com.example.ui.components.CustomInputSurface
 import com.example.ui.components.KeyboardBuilderDialog
+import com.example.ui.components.RetroPhoneSurface
+import com.example.ui.components.RokuRemoteSurface
 import com.example.ui.components.SaveLayoutDialog
 import com.example.ui.components.SpecialActionRow
 import com.example.ui.components.VirtualControllerSurface
@@ -106,6 +108,8 @@ fun StudioScreen(
     val isCustomMode = settings.type == ControllerType.PC ||
         settings.type == ControllerType.KEYBOARD_MOUSE
     val isPcMode = settings.type == ControllerType.PC
+    val isVerticalMode = settings.type == ControllerType.ROKU_REMOTE ||
+        settings.type == ControllerType.RETRO_PHONE
     val activeCustomItems = if (isPcMode) pcControls else kbmControls
     val activeGamepadAdjustments = gamepadLayouts[settings.type].orEmpty()
 
@@ -164,10 +168,14 @@ fun StudioScreen(
         }
     }
 
-    // Rotate cleanly to landscape and enter immersive full-screen while in Controller Studio
-    DisposableEffect(activity) {
+    // Adapt orientation: Sensor/portrait for TV remote & Retro Phone, landscape for Gamepads & PC
+    DisposableEffect(activity, isVerticalMode) {
         val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity?.requestedOrientation = if (isVerticalMode) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         val controller = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -236,85 +244,116 @@ fun StudioScreen(
             )
         }
 
-        if (isCustomMode) {
-            CustomInputSurface(
-                items = activeCustomItems,
-                opacity = settings.opacity,
-                scale = settings.scale,
-                mouseSensitivity = settings.mouseSensitivity,
-                backgroundColor = Color.Black,
-                controlsVisible = controlsVisible,
-                editMode = editMode,
-                fullScreenMouseOnly = fullScreenMouseOnly,
-                showEmptyMouseHint = settings.type == ControllerType.KEYBOARD_MOUSE,
-                uiStyle = settings.uiStyle,
-                onToggleControlsVisibility = ::toggleControlsVisibility,
-                onHomeLongPress = ::toggleCustomizeMode,
-                onHomeDoubleTap = ::triggerXboxButton,
-                onHomeTripleTap = ::triggerAndroidHome,
-                onActionPress = { type, keyCode, label ->
-                    viewModel.handleActionPress(type, keyCode, label)
-                },
-                onActionRelease = { type, keyCode, label ->
-                    viewModel.handleActionRelease(type, keyCode, label)
-                },
-                onMouseMove = { dx, dy, maxW, maxH ->
-                    viewModel.sendMouseMove(dx, dy, maxW, maxH)
-                },
-                onMouseClick = { btn, pressed ->
-                    viewModel.sendMouseButton(btn, pressed)
-                },
-                onMouseScroll = { scroll ->
-                    viewModel.sendMouseScroll(scroll)
-                },
-                onUpdateItem = { updated ->
-                    viewModel.updateControl(isPcMode, updated)
-                },
-                onEditItem = { item ->
-                    editingItem = item
-                }
-            )
-        } else {
-            VirtualControllerSurface(
-                profile = profile,
-                opacity = settings.opacity,
-                scale = settings.scale,
-                backgroundColor = Color.Black,
-                controlsVisible = controlsVisible,
-                editMode = editMode,
-                rightSideAsRightStick = settings.rightSideAsRightStick,
-                allowTextEditing = true,
-                uiStyle = settings.uiStyle,
-                hiddenButtonIds = settings.hiddenButtonIds,
-                layoutAdjustments = activeGamepadAdjustments,
-                onUpdateAdjustment = { btnId, adj ->
-                    viewModel.updateGamepadAdjustment(settings.type, btnId, adj)
-                },
-                onResetButton = { btnId ->
-                    viewModel.resetGamepadButton(settings.type, btnId)
-                },
-                onResetAll = {
-                    viewModel.resetGamepadLayout(settings.type)
-                },
-                onQuickSave = { showSaveLayoutDialog = true },
-                onDoneEditing = { editMode = false },
-                onToggleControlsVisibility = ::toggleControlsVisibility,
-                onHomeLongPress = ::toggleCustomizeMode,
-                onHomeDoubleTap = ::triggerXboxButton,
-                onHomeTripleTap = ::triggerAndroidHome,
-                onButtonPress = { spec ->
-                    viewModel.handleActionPress(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
-                },
-                onButtonRelease = { spec ->
-                    viewModel.handleActionRelease(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
-                },
-                onStickMove = { isLeft, x, y ->
-                    viewModel.updateAnalogStick(isLeft, x, y)
-                },
-                onStickRelease = { isLeft ->
-                    viewModel.releaseAnalogStick(isLeft)
-                }
-            )
+        when (settings.type) {
+            ControllerType.ROKU_REMOTE -> {
+                RokuRemoteSurface(
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    backgroundColor = Color.Black,
+                    controlsVisible = controlsVisible,
+                    onActionPress = { actionType, keyCode, label ->
+                        viewModel.handleActionPress(actionType, keyCode, label)
+                    },
+                    onActionRelease = { actionType, keyCode, label ->
+                        viewModel.handleActionRelease(actionType, keyCode, label)
+                    }
+                )
+            }
+            ControllerType.RETRO_PHONE -> {
+                RetroPhoneSurface(
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    backgroundColor = Color.Black,
+                    controlsVisible = controlsVisible,
+                    onActionPress = { actionType, keyCode, label ->
+                        viewModel.handleActionPress(actionType, keyCode, label)
+                    },
+                    onActionRelease = { actionType, keyCode, label ->
+                        viewModel.handleActionRelease(actionType, keyCode, label)
+                    }
+                )
+            }
+            ControllerType.PC, ControllerType.KEYBOARD_MOUSE -> {
+                CustomInputSurface(
+                    items = activeCustomItems,
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    mouseSensitivity = settings.mouseSensitivity,
+                    backgroundColor = Color.Black,
+                    controlsVisible = controlsVisible,
+                    editMode = editMode,
+                    fullScreenMouseOnly = fullScreenMouseOnly,
+                    showEmptyMouseHint = settings.type == ControllerType.KEYBOARD_MOUSE,
+                    uiStyle = settings.uiStyle,
+                    onToggleControlsVisibility = ::toggleControlsVisibility,
+                    onHomeLongPress = ::toggleCustomizeMode,
+                    onHomeDoubleTap = ::triggerXboxButton,
+                    onHomeTripleTap = ::triggerAndroidHome,
+                    onActionPress = { type, keyCode, label ->
+                        viewModel.handleActionPress(type, keyCode, label)
+                    },
+                    onActionRelease = { type, keyCode, label ->
+                        viewModel.handleActionRelease(type, keyCode, label)
+                    },
+                    onMouseMove = { dx, dy, maxW, maxH ->
+                        viewModel.sendMouseMove(dx, dy, maxW, maxH)
+                    },
+                    onMouseClick = { btn, pressed ->
+                        viewModel.sendMouseButton(btn, pressed)
+                    },
+                    onMouseScroll = { scroll ->
+                        viewModel.sendMouseScroll(scroll)
+                    },
+                    onUpdateItem = { updated ->
+                        viewModel.updateControl(isPcMode, updated)
+                    },
+                    onEditItem = { item ->
+                        editingItem = item
+                    }
+                )
+            }
+            else -> {
+                VirtualControllerSurface(
+                    profile = profile,
+                    opacity = settings.opacity,
+                    scale = settings.scale,
+                    backgroundColor = Color.Black,
+                    controlsVisible = controlsVisible,
+                    editMode = editMode,
+                    rightSideAsRightStick = settings.rightSideAsRightStick,
+                    allowTextEditing = true,
+                    uiStyle = settings.uiStyle,
+                    hiddenButtonIds = settings.hiddenButtonIds,
+                    layoutAdjustments = activeGamepadAdjustments,
+                    onUpdateAdjustment = { btnId, adj ->
+                        viewModel.updateGamepadAdjustment(settings.type, btnId, adj)
+                    },
+                    onResetButton = { btnId ->
+                        viewModel.resetGamepadButton(settings.type, btnId)
+                    },
+                    onResetAll = {
+                        viewModel.resetGamepadLayout(settings.type)
+                    },
+                    onQuickSave = { showSaveLayoutDialog = true },
+                    onDoneEditing = { editMode = false },
+                    onToggleControlsVisibility = ::toggleControlsVisibility,
+                    onHomeLongPress = ::toggleCustomizeMode,
+                    onHomeDoubleTap = ::triggerXboxButton,
+                    onHomeTripleTap = ::triggerAndroidHome,
+                    onButtonPress = { spec ->
+                        viewModel.handleActionPress(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
+                    },
+                    onButtonRelease = { spec ->
+                        viewModel.handleActionRelease(ControlActionType.GAMEPAD_BUTTON, spec.keyCode, spec.label)
+                    },
+                    onStickMove = { isLeft, x, y ->
+                        viewModel.updateAnalogStick(isLeft, x, y)
+                    },
+                    onStickRelease = { isLeft ->
+                        viewModel.releaseAnalogStick(isLeft)
+                    }
+                )
+            }
         }
 
         if (!controlsVisible) {
