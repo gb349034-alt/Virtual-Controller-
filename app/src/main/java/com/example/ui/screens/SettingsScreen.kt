@@ -546,14 +546,83 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Take Control Interval", style = MaterialTheme.typography.bodySmall)
-                        Text("${settings.geminiIntervalMs} ms", style = MaterialTheme.typography.bodySmall)
+                        Text("Step Delay (lower = faster)", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = if (settings.geminiIntervalMs == 0) "Instant (0 ms)" else "${settings.geminiIntervalMs} ms",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     Slider(
-                        value = settings.geminiIntervalMs.toFloat(),
+                        value = settings.geminiIntervalMs.toFloat().coerceIn(0f, 3000f),
                         onValueChange = { viewModel.setGeminiIntervalMs(it.toInt()) },
-                        valueRange = 700f..10000f
+                        valueRange = 0f..3000f
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            0 to "Instant (0ms)",
+                            150 to "Fast (150ms)",
+                            500 to "Normal (500ms)",
+                            1500 to "Slow (1.5s)"
+                        ).forEach { (ms, label) ->
+                            FilterChip(
+                                selected = settings.geminiIntervalMs == ms,
+                                onClick = { viewModel.setGeminiIntervalMs(ms) },
+                                label = { Text(label, fontSize = 11.sp) },
+                                modifier = Modifier.testTag("settings_gemini_speed_$ms")
+                            )
+                        }
+                    }
+
+                    // Persistent AI Learning Memory
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "AI Learning Memory (${geminiState.learnedNotes.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (geminiState.learnedNotes.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.clearGeminiMemory() },
+                                        modifier = Modifier.testTag("settings_gemini_clear_memory_button")
+                                    ) {
+                                        Text("Clear Memory", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                            if (geminiState.learnedNotes.isEmpty()) {
+                                Text(
+                                    text = "As Gemini plays, it automatically remembers which moves change the screen and saves game rules here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                geminiState.learnedNotes.takeLast(6).reversed().forEach { note ->
+                                    Text(
+                                        text = "• $note",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // Take Control + Stop buttons
                     Row(
@@ -652,6 +721,13 @@ fun SettingsScreen(
                                 Text(
                                     text = "Last action: ${geminiState.lastAction}",
                                     style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (geminiState.lastLatencyMs > 0L) {
+                                Text(
+                                    text = "Speed: ${geminiState.lastLatencyMs} ms/step • Screen changed: ${geminiState.lastScreenDeltaPct}%${if (geminiState.isStuck) " (stuck — switching strategy)" else ""}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (geminiState.isStuck) Color(0xFFFFB74D) else Color(0xFF00E676)
                                 )
                             }
                             if (geminiState.lastReasoning.isNotEmpty()) {

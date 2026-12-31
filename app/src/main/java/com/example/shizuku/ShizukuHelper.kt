@@ -182,6 +182,7 @@ object ShizukuHelper {
         appContext = ctx
         ControllerSettingsStore.init(ctx)
         MacroRecorder.init(ctx)
+        com.example.ai.GeminiAgentController.initMemory(ctx)
         if (initialized.compareAndSet(false, true)) {
             try {
                 Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)

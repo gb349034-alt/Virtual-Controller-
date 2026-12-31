@@ -414,6 +414,10 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         GeminiAgentController.fetchAvailableModels()
     }
 
+    fun clearGeminiMemory() {
+        GeminiAgentController.clearMemory(getApplication())
+    }
+
     fun saveCurrentLayoutAs(name: String): SavedCustomLayout {
         return ControllerSettingsStore.saveCurrentLayoutAs(name)
     }

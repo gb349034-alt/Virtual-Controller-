@@ -404,7 +404,7 @@ object CustomLayoutStorage {
                     "geminiPrompt",
                     "Observe the screen and play/interact intelligently toward the goal."
                 ),
-                geminiIntervalMs = o.optInt("geminiIntervalMs", 1800).coerceIn(700, 10000)
+                geminiIntervalMs = o.optInt("geminiIntervalMs", 150).coerceIn(0, 5000)
             )
         } catch (_: Throwable) {
             ControllerSettings()

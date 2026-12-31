@@ -242,7 +242,7 @@ data class ControllerSettings(
     val geminiApiKey: String = "",
     val geminiModel: String = "gemini-2.5-flash",
     val geminiPrompt: String = "Observe the screen and play/interact intelligently toward the goal.",
-    val geminiIntervalMs: Int = 1800,
+    val geminiIntervalMs: Int = 150,
     // Live runtime toggles (not persisted)
     val turboArmed: Boolean = false,
     val holdArmed: Boolean = false,
@@ -478,7 +478,7 @@ object ControllerSettingsStore {
     }
 
     fun setGeminiIntervalMs(ms: Int) {
-        _settings.update { it.copy(geminiIntervalMs = ms.coerceIn(700, 10000)) }
+        _settings.update { it.copy(geminiIntervalMs = ms.coerceIn(0, 5000)) }
         persistSettings()
     }
 

@@ -45,6 +45,10 @@ data class GeminiAgentUiState(
     val lastAdvice: String = "",
     val lastQuestion: String = "",
     val stepCount: Int = 0,
+    val lastLatencyMs: Long = 0L,
+    val lastScreenDeltaPct: Int = 0,
+    val isStuck: Boolean = false,
+    val learnedNotes: List<String> = emptyList(),
     val lastError: String? = null
 )
 
@@ -76,10 +80,31 @@ object GeminiAgentController {
         GeminiModelOption("gemini-pro-latest", "Gemini Pro (Latest)")
     )
 
+    private const val PREFS_MEMORY = "virtcontroller_ai_memory"
+    private const val KEY_LEARNED_NOTES = "learned_notes_json"
+    private const val MAX_LEARNED_NOTES = 20
+    private const val MAX_RECENT_HISTORY = 10
+
+    private data class CapturedFrame(
+        val base64Jpeg: String,
+        val signature: ByteArray
+    )
+
+    private data class ActionOutcome(
+        val action: String,
+        val screenDeltaPct: Int,
+        val worked: Boolean
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var agentJob: Job? = null
     private var askJob: Job? = null
     private var modelsJob: Job? = null
+    private var memoryAppContext: Context? = null
+    private val learnedNotesLock = Any()
+    private val learnedNotes = mutableListOf<String>()
+    private val recentOutcomes = ArrayDeque<ActionOutcome>()
+    private val modelsWithoutThinkingBudget = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     @Volatile
     private var activeAskConnection: HttpURLConnection? = null
     @Volatile
@@ -89,6 +114,107 @@ object GeminiAgentController {
 
     private val _state = MutableStateFlow(GeminiAgentUiState())
     val state: StateFlow<GeminiAgentUiState> = _state.asStateFlow()
+
+    fun initMemory(context: Context) {
+        val ctx = context.applicationContext
+        memoryAppContext = ctx
+        try {
+            val prefs = ctx.getSharedPreferences(PREFS_MEMORY, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_LEARNED_NOTES, null) ?: return
+            val arr = JSONArray(raw)
+            synchronized(learnedNotesLock) {
+                learnedNotes.clear()
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i, "").trim()
+                    if (s.isNotEmpty()) learnedNotes.add(s)
+                }
+            }
+            _state.update { it.copy(learnedNotes = snapshotNotes()) }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed loading AI memory: ${t.message}")
+        }
+    }
+
+    fun clearMemory(context: Context) {
+        val ctx = context.applicationContext
+        memoryAppContext = ctx
+        synchronized(learnedNotesLock) {
+            learnedNotes.clear()
+            recentOutcomes.clear()
+        }
+        runCatching {
+            ctx.getSharedPreferences(PREFS_MEMORY, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_LEARNED_NOTES)
+                .apply()
+        }
+        _state.update {
+            it.copy(
+                learnedNotes = emptyList(),
+                isStuck = false,
+                status = "AI learning memory cleared"
+            )
+        }
+    }
+
+    private fun snapshotNotes(): List<String> = synchronized(learnedNotesLock) { learnedNotes.toList() }
+
+    private fun recordLearnedNote(note: String) {
+        val clean = note.trim().take(140)
+        if (clean.length < 4) return
+        val updated = synchronized(learnedNotesLock) {
+            if (learnedNotes.any { it.equals(clean, ignoreCase = true) }) {
+                return
+            }
+            learnedNotes.add(clean)
+            while (learnedNotes.size > MAX_LEARNED_NOTES) {
+                learnedNotes.removeAt(0)
+            }
+            learnedNotes.toList()
+        }
+        memoryAppContext?.let { ctx ->
+            runCatching {
+                val arr = JSONArray()
+                updated.forEach { arr.put(it) }
+                ctx.getSharedPreferences(PREFS_MEMORY, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LEARNED_NOTES, arr.toString())
+                    .apply()
+            }
+        }
+        _state.update { it.copy(learnedNotes = updated) }
+    }
+
+    private fun recordOutcome(action: String, deltaPct: Int) {
+        synchronized(learnedNotesLock) {
+            recentOutcomes.addLast(ActionOutcome(action, deltaPct, deltaPct >= 2))
+            while (recentOutcomes.size > MAX_RECENT_HISTORY) {
+                recentOutcomes.removeFirst()
+            }
+        }
+    }
+
+    private fun buildMemoryContext(): String {
+        val notes: List<String>
+        val history: List<ActionOutcome>
+        synchronized(learnedNotesLock) {
+            notes = learnedNotes.takeLast(12)
+            history = recentOutcomes.toList()
+        }
+        val sb = StringBuilder()
+        if (notes.isNotEmpty()) {
+            sb.append("\nLEARNED RULES (from earlier play):\n")
+            notes.forEach { sb.append("- ").append(it).append('\n') }
+        }
+        if (history.isNotEmpty()) {
+            sb.append("\nRECENT MOVES & RESULT:\n")
+            history.takeLast(6).forEach {
+                val tag = if (it.worked) "CHANGED ${it.screenDeltaPct}%" else "NO EFFECT (${it.screenDeltaPct}% - try something different!)"
+                sb.append("- ").append(it.action).append(" -> ").append(tag).append('\n')
+            }
+        }
+        return sb.toString()
+    }
 
     fun takeControl(context: Context) {
         val settings = ControllerSettingsStore.settings.value
@@ -116,23 +242,31 @@ object GeminiAgentController {
 
         stop()
         val appCtx = context.applicationContext
+        initMemory(appCtx)
         val displayMetrics = appCtx.resources.displayMetrics
         val screenW = displayMetrics.widthPixels.coerceAtLeast(1)
         val screenH = displayMetrics.heightPixels.coerceAtLeast(1)
+
+        synchronized(learnedNotesLock) { recentOutcomes.clear() }
 
         _state.update {
             it.copy(
                 isRunning = true,
                 stepCount = 0,
+                isStuck = false,
                 lastError = null,
-                status = "Taking control — capturing screen..."
+                status = "Fast AI active — capturing screen..."
             )
         }
 
         agentJob = scope.launch {
             var steps = 0
+            var prevSignature: ByteArray? = null
+            var lastActionLabel = ""
+            var stuckStreak = 0
             try {
                 while (isActive) {
+                    val stepStartMs = android.os.SystemClock.elapsedRealtime()
                     val s = ControllerSettingsStore.settings.value
                     val key = s.geminiApiKey.trim()
                     if (key.isEmpty()) {
@@ -146,47 +280,73 @@ object GeminiAgentController {
                         return@launch
                     }
 
-                    _state.update { it.copy(status = "Capturing screen (step ${steps + 1})...") }
-                    val jpegBase64 = captureScreenBase64Jpeg()
-                    if (jpegBase64 == null) {
+                    val frame = captureScreenFast()
+                    if (frame == null) {
                         _state.update {
                             it.copy(
                                 status = "Screen capture failed — retrying...",
                                 lastError = "Could not run screencap via Shizuku. Ensure Shizuku is running."
                             )
                         }
-                        delay(1500L)
+                        delay(400L)
                         continue
                     }
 
-                    _state.update { it.copy(status = "Gemini (${s.geminiModel}) analyzing screen...") }
+                    val deltaPct = prevSignature?.let { computeFrameDiffPercent(it, frame.signature) } ?: 100
+                    prevSignature = frame.signature
+
+                    if (steps > 0 && lastActionLabel.isNotEmpty()) {
+                        recordOutcome(lastActionLabel, deltaPct)
+                        stuckStreak = if (deltaPct < 2) stuckStreak + 1 else 0
+                    }
+
+                    val isStuckNow = stuckStreak >= 2
+                    _state.update {
+                        it.copy(
+                            lastScreenDeltaPct = deltaPct,
+                            isStuck = isStuckNow,
+                            status = if (isStuckNow) "Stuck ($deltaPct% change) — trying new move..." else "Fast AI (${s.geminiModel}) thinking..."
+                        )
+                    }
+
                     val responseJson = callGeminiVisionApi(
                         apiKey = key,
                         model = s.geminiModel,
                         goalPrompt = s.geminiPrompt,
-                        imageBase64Jpeg = jpegBase64
+                        imageBase64Jpeg = frame.base64Jpeg,
+                        screenDeltaPct = deltaPct,
+                        isStuck = isStuckNow
                     )
 
                     if (!isActive) return@launch
                     if (responseJson == null) {
-                        delay(s.geminiIntervalMs.toLong().coerceAtLeast(1000L))
+                        delay(s.geminiIntervalMs.toLong().coerceAtLeast(250L))
                         continue
                     }
 
-                    val actionDesc = executeAction(responseJson, screenW, screenH)
+                    val learnedTip = responseJson.optString("learn", "").trim()
+                    if (learnedTip.isNotEmpty()) {
+                        recordLearnedNote(learnedTip)
+                    }
+
+                    val actionDesc = executeActionBatch(responseJson, screenW, screenH)
+                    lastActionLabel = actionDesc
                     steps++
+                    val elapsedMs = (android.os.SystemClock.elapsedRealtime() - stepStartMs).coerceAtLeast(1L)
                     val reason = responseJson.optString("reason", "")
                     _state.update {
                         it.copy(
                             stepCount = steps,
                             lastAction = actionDesc,
                             lastReasoning = reason,
+                            lastLatencyMs = elapsedMs,
                             lastError = null,
-                            status = "AI active • Step $steps: $actionDesc"
+                            status = "AI #$steps (${elapsedMs}ms): $actionDesc"
                         )
                     }
 
-                    delay(s.geminiIntervalMs.toLong().coerceAtLeast(700L))
+                    val waitMs = s.geminiIntervalMs.toLong().coerceAtLeast(0L)
+                    if (waitMs > 0L) delay(waitMs)
                 }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
@@ -472,7 +632,7 @@ object GeminiAgentController {
         }
     }
 
-    private fun captureScreenBase64Jpeg(): String? {
+    private fun captureScreenFast(): CapturedFrame? {
         return try {
             val method = Shizuku::class.java.getDeclaredMethod(
                 "newProcess",
@@ -486,46 +646,97 @@ object GeminiAgentController {
             proc.waitFor()
             if (rawBytes.isEmpty()) return null
 
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts) ?: return null
-            val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 65, out)
-            bmp.recycle()
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            // Decode fast at 1/4 resolution first, then cap longest edge to 512px for rapid upload & tokenization
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts) ?: return null
+            val maxDim = maxOf(decoded.width, decoded.height).coerceAtLeast(1)
+            val scaled = if (maxDim > 512) {
+                val ratio = 512f / maxDim
+                val w = (decoded.width * ratio).toInt().coerceAtLeast(1)
+                val h = (decoded.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            // Tiny 16x9 grayscale frame signature for instant screen-change % detection
+            val sigBmp = Bitmap.createScaledBitmap(scaled, 16, 9, true)
+            val sigPixels = IntArray(16 * 9)
+            sigBmp.getPixels(sigPixels, 0, 16, 0, 0, 16, 9)
+            sigBmp.recycle()
+            val signature = ByteArray(sigPixels.size) { i ->
+                val c = sigPixels[i]
+                val lum = (((c shr 16) and 0xFF) * 30 + ((c shr 8) and 0xFF) * 59 + (c and 0xFF) * 11) / 100
+                lum.toByte()
+            }
+
+            val out = ByteArrayOutputStream(16384)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 45, out)
+            scaled.recycle()
+            CapturedFrame(
+                base64Jpeg = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP),
+                signature = signature
+            )
         } catch (t: Throwable) {
-            Log.e(TAG, "captureScreen failed: ${t.message}")
+            Log.e(TAG, "captureScreenFast failed: ${t.message}")
             null
         }
+    }
+
+    private fun captureScreenBase64Jpeg(): String? = captureScreenFast()?.base64Jpeg
+
+    private fun computeFrameDiffPercent(a: ByteArray, b: ByteArray): Int {
+        val len = minOf(a.size, b.size)
+        if (len == 0) return 100
+        var total = 0L
+        for (i in 0 until len) {
+            total += kotlin.math.abs((a[i].toInt() and 0xFF) - (b[i].toInt() and 0xFF))
+        }
+        return ((total * 100L) / (len * 255L)).toInt().coerceIn(0, 100)
     }
 
     private fun callGeminiVisionApi(
         apiKey: String,
         model: String,
         goalPrompt: String,
-        imageBase64Jpeg: String
+        imageBase64Jpeg: String,
+        screenDeltaPct: Int = 100,
+        isStuck: Boolean = false
     ): JSONObject? {
         val safeModel = model.trim().removePrefix("models/").trim().ifBlank { "gemini-2.5-flash" }
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey"
-        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15000
-            readTimeout = 25000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        val useZeroThinking = safeModel.contains("flash", ignoreCase = true) &&
+            !modelsWithoutThinkingBudget.contains(safeModel)
+
+        val memoryBlock = buildMemoryContext()
+        val stuckNote = if (isStuck) {
+            "\nWARNING: Screen barely changed ($screenDeltaPct%) after recent moves — you are STUCK. Try a completely different action, direction, or tap location!\n"
+        } else {
+            "\nLast screen change: $screenDeltaPct%.\n"
         }
-        activeAgentConnection = conn
 
         val systemInstruction = """
-            You are controlling an Android device/game via a virtual controller overlay.
-            Look at the screenshot and achieve this goal: $goalPrompt
-            Respond ONLY with ONE raw JSON object (no markdown fences) matching one of these actions:
-            - {"action":"press_button","button":"A|B|X|Y|L1|R1|L2|R2|START|SELECT|DPAD_UP|DPAD_DOWN|DPAD_LEFT|DPAD_RIGHT","duration_ms":120,"reason":"..."}
-            - {"action":"hold_stick","stick":"LEFT|RIGHT","x":-1.0 to 1.0,"y":-1.0 to 1.0,"duration_ms":450,"reason":"..."}
-            - {"action":"tap","x_frac":0.0 to 1.0,"y_frac":0.0 to 1.0,"reason":"..."}
-            - {"action":"swipe","x1_frac":0.0,"y1_frac":0.0,"x2_frac":0.0,"y2_frac":0.0,"duration_ms":300,"reason":"..."}
-            - {"action":"press_key","key":"TAB|ENTER|SPACE|BACK|ESC|HOME","reason":"..."}
-            - {"action":"wait","duration_ms":700,"reason":"..."}
+            You are a FAST real-time Android game/app AI controlling via overlay.
+            Goal: $goalPrompt$stuckNote$memoryBlock
+            Reply ONLY with ONE raw JSON object (keep reason tiny for speed). You can chain 1 to 4 rapid moves in "actions":
+            {"actions":[...],"learn":"optional short rule you discovered about how this game responds (empty if none)","reason":"2-5 words"}
+            Each item in "actions" is one of:
+            - {"action":"press_button","button":"A|B|X|Y|L1|R1|L2|R2|START|SELECT|DPAD_UP|DPAD_DOWN|DPAD_LEFT|DPAD_RIGHT","duration_ms":90}
+            - {"action":"hold_stick","stick":"LEFT|RIGHT","x":-1.0 to 1.0,"y":-1.0 to 1.0,"duration_ms":220}
+            - {"action":"tap","x_frac":0.0 to 1.0,"y_frac":0.0 to 1.0}
+            - {"action":"swipe","x1_frac":0.0,"y1_frac":0.0,"x2_frac":0.0,"y2_frac":0.0,"duration_ms":140}
+            - {"action":"press_key","key":"TAB|ENTER|SPACE|BACK|ESC|HOME"}
+            - {"action":"wait","duration_ms":200}
         """.trimIndent()
+
+        val genConfig = JSONObject()
+            .put("temperature", 0.25)
+            .put("maxOutputTokens", 260)
+            .put("responseMimeType", "application/json")
+        if (useZeroThinking) {
+            genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        }
 
         val payload = JSONObject().apply {
             put(
@@ -548,13 +759,18 @@ object GeminiAgentController {
                     }
                 )
             )
-            put(
-                "generationConfig",
-                JSONObject()
-                    .put("temperature", 0.25)
-                    .put("responseMimeType", "application/json")
-            )
+            put("generationConfig", genConfig)
         }
+
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 12000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        }
+        activeAgentConnection = conn
 
         return try {
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -562,6 +778,11 @@ object GeminiAgentController {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
+                // If this specific model rejects thinkingConfig, remember it and immediately retry without it
+                if (useZeroThinking && code == 400 && body.contains("thinking", ignoreCase = true)) {
+                    modelsWithoutThinkingBudget.add(safeModel)
+                    return callGeminiVisionApi(apiKey, model, goalPrompt, imageBase64Jpeg, screenDeltaPct, isStuck)
+                }
                 val errMsg = runCatching {
                     JSONObject(body).optJSONObject("error")?.optString("message")
                 }.getOrNull() ?: "HTTP $code"
@@ -604,6 +825,21 @@ object GeminiAgentController {
             if (activeAgentConnection === conn) activeAgentConnection = null
             conn.disconnect()
         }
+    }
+
+    private suspend fun executeActionBatch(obj: JSONObject, screenW: Int, screenH: Int): String {
+        val arr = obj.optJSONArray("actions")
+        if (arr != null && arr.length() > 0) {
+            val count = minOf(arr.length(), 4)
+            val descs = ArrayList<String>(count)
+            for (i in 0 until count) {
+                val item = arr.optJSONObject(i) ?: continue
+                descs.add(executeAction(item, screenW, screenH))
+                if (i < count - 1) delay(25L)
+            }
+            return if (descs.isEmpty()) "Wait" else descs.joinToString(" → ")
+        }
+        return executeAction(obj, screenW, screenH)
     }
 
     private fun callGeminiAdviceApi(
@@ -708,7 +944,7 @@ object GeminiAgentController {
 
     private suspend fun executeAction(obj: JSONObject, screenW: Int, screenH: Int): String {
         val action = obj.optString("action", "wait").lowercase()
-        val duration = obj.optLong("duration_ms", 160L).coerceIn(40L, 1800L)
+        val duration = obj.optLong("duration_ms", 90L).coerceIn(30L, 900L)
 
         return when (action) {
             "press_button" -> {
