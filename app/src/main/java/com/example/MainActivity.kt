@@ -14,7 +14,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.shizuku.ShizukuHelper
+import com.example.ui.screens.DesktopBrowserScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.ControllerViewModel
@@ -46,11 +48,27 @@ fun VirtControllerApp() {
         composable("home") {
             HomeScreen(
                 viewModel = viewModel,
-                onNavigateStudio = { navController.navigate("studio") }
+                onNavigateStudio = { navController.navigate("studio") },
+                onNavigateSettings = { navController.navigate("settings") },
+                onNavigateBrowser = { navController.navigate("browser") }
             )
         }
         composable("studio") {
             StudioScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate("settings") }
+            )
+        }
+        composable("settings") {
+            SettingsScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onOpenBrowser = { navController.navigate("browser") }
+            )
+        }
+        composable("browser") {
+            DesktopBrowserScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() }
             )

@@ -336,6 +336,16 @@ object CustomLayoutStorage {
             put("settingsButtonXFrac", settings.settingsButtonXFrac.toDouble())
             put("settingsButtonYFrac", settings.settingsButtonYFrac.toDouble())
             put("hiddenButtonIds", JSONArray().apply { settings.hiddenButtonIds.forEach { put(it.name) } })
+            put("dpadMode", settings.dpadMode.name)
+            put("enableTabButton", settings.enableTabButton)
+            put("desktopSiteMode", settings.desktopSiteMode)
+            put("browserHomeUrl", settings.browserHomeUrl)
+            put("enableMacroButton", settings.enableMacroButton)
+            put("enableGeminiMode", settings.enableGeminiMode)
+            put("geminiApiKey", settings.geminiApiKey)
+            put("geminiModel", settings.geminiModel)
+            put("geminiPrompt", settings.geminiPrompt)
+            put("geminiIntervalMs", settings.geminiIntervalMs)
         }
         prefs(context).edit().putString(KEY_SETTINGS, json.toString()).apply()
     }
@@ -377,7 +387,24 @@ object CustomLayoutStorage {
                             runCatching { add(ButtonId.valueOf(arr.getString(i))) }
                         }
                     }
-                }.getOrDefault(emptySet())
+                }.getOrDefault(emptySet()),
+                dpadMode = runCatching {
+                    DpadMode.valueOf(o.optString("dpadMode"))
+                }.getOrDefault(DpadMode.BUTTONS),
+                enableTabButton = o.optBoolean("enableTabButton", true),
+                desktopSiteMode = o.optBoolean("desktopSiteMode", true),
+                browserHomeUrl = o.optString("browserHomeUrl", "https://www.google.com")
+                    .ifBlank { "https://www.google.com" },
+                enableMacroButton = o.optBoolean("enableMacroButton", true),
+                enableGeminiMode = o.optBoolean("enableGeminiMode", true),
+                geminiApiKey = o.optString("geminiApiKey", ""),
+                geminiModel = o.optString("geminiModel", "gemini-2.5-flash")
+                    .ifBlank { "gemini-2.5-flash" },
+                geminiPrompt = o.optString(
+                    "geminiPrompt",
+                    "Observe the screen and play/interact intelligently toward the goal."
+                ),
+                geminiIntervalMs = o.optInt("geminiIntervalMs", 1800).coerceIn(700, 10000)
             )
         } catch (_: Throwable) {
             ControllerSettings()

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.FilterChip
@@ -80,6 +81,7 @@ import com.example.model.ControlActionType
 import com.example.model.ControllerProfile
 import com.example.model.ControllerType
 import com.example.model.CustomControlItem
+import com.example.model.DpadMode
 import com.example.shizuku.ShizukuHelper
 import com.example.ui.components.ButtonEditorDialog
 import com.example.ui.components.CustomInputSurface
@@ -94,12 +96,15 @@ import com.example.viewmodel.ControllerViewModel
 @Composable
 fun StudioScreen(
     viewModel: ControllerViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val settings by viewModel.settings.collectAsState()
     val shizukuState by viewModel.shizukuState.collectAsState()
+    val macroState by viewModel.macroState.collectAsState()
+    val geminiState by viewModel.geminiState.collectAsState()
     val pcControls by viewModel.pcControls.collectAsState()
     val kbmControls by viewModel.kbmControls.collectAsState()
     val gamepadLayouts by viewModel.gamepadLayouts.collectAsState()
@@ -323,6 +328,7 @@ fun StudioScreen(
                     rightSideAsRightStick = settings.rightSideAsRightStick,
                     allowTextEditing = true,
                     uiStyle = settings.uiStyle,
+                    dpadMode = settings.dpadMode,
                     hiddenButtonIds = settings.hiddenButtonIds,
                     layoutAdjustments = activeGamepadAdjustments,
                     onUpdateAdjustment = { btnId, adj ->
@@ -360,7 +366,7 @@ fun StudioScreen(
             return@Box
         }
 
-        // Settings-gated T (Turbo), HOLD, AFK auto-spam, and NO TOUCH chips below the middle icon
+        // Settings-gated T (Turbo), HOLD, AFK, NO TOUCH, TAB, REC/LOOP, AI PLAY, and ASK AI chips
         SpecialActionRow(
             settings = settings,
             onToggleTurbo = { viewModel.toggleTurboArmed() },
@@ -374,6 +380,19 @@ fun StudioScreen(
                 }
                 viewModel.toggleTouchScreenOff()
             },
+            onTapTab = { viewModel.sendTabFocusKey() },
+            isMacroRecording = macroState.isRecording,
+            isMacroPlaying = macroState.isPlaying,
+            macroEventCount = macroState.recordedEventCount,
+            onToggleMacroRecord = { viewModel.toggleMacroRecording() },
+            onToggleMacroPlay = {
+                if (macroState.isPlaying) viewModel.stopMacroPlayback()
+                else viewModel.playSelectedMacro(loop = true)
+            },
+            isGeminiRunning = geminiState.isRunning,
+            onToggleGemini = { viewModel.geminiToggleControl() },
+            isGeminiAsking = geminiState.isAsking,
+            onToggleGeminiAsk = { viewModel.geminiToggleAsk() },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -568,6 +587,37 @@ fun StudioScreen(
                                                 tint = Color.White
                                             )
                                         }
+                                    }
+                                    FilterChip(
+                                        selected = settings.dpadMode == DpadMode.CONNECTED_SWIPE,
+                                        onClick = {
+                                            val next = if (settings.dpadMode == DpadMode.BUTTONS) {
+                                                DpadMode.CONNECTED_SWIPE
+                                            } else {
+                                                DpadMode.BUTTONS
+                                            }
+                                            viewModel.setDpadMode(next)
+                                        },
+                                        label = {
+                                            Text(
+                                                if (settings.dpadMode == DpadMode.CONNECTED_SWIPE) "Swipe D-Pad" else "Btn D-Pad",
+                                                fontSize = 11.sp
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("studio_dpad_mode_chip")
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            showToolbar = false
+                                            onOpenSettings()
+                                        },
+                                        modifier = Modifier.testTag("studio_open_settings_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = "Open Settings",
+                                            tint = Color.White
+                                        )
                                     }
                                     IconButton(
                                         onClick = { showSaveLayoutDialog = true },

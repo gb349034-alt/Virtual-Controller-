@@ -96,11 +96,13 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
+import com.example.ai.GeminiAgentController
 import com.example.model.ControlActionType
 import com.example.model.ControllerProfile
 import com.example.model.ControllerSettingsStore
 import com.example.model.ControllerType
 import com.example.model.CustomControlItem
+import com.example.model.MacroRecorder
 import com.example.shizuku.ShizukuHelper
 import com.example.ui.components.ButtonEditorPanel
 import com.example.ui.components.CustomInputSurface
@@ -468,6 +470,8 @@ private fun OverlayRootContent(
     val context = LocalContext.current
     val settings by ControllerSettingsStore.settings.collectAsState()
     val shizukuState by ShizukuHelper.state.collectAsState()
+    val macroState by MacroRecorder.state.collectAsState()
+    val geminiState by GeminiAgentController.state.collectAsState()
     val pcControls by ControllerSettingsStore.pcControls.collectAsState()
     val kbmControls by ControllerSettingsStore.kbmControls.collectAsState()
     val gamepadLayouts by ControllerSettingsStore.gamepadLayouts.collectAsState()
@@ -658,6 +662,7 @@ private fun OverlayRootContent(
                     rightSideAsRightStick = settings.rightSideAsRightStick,
                     allowTextEditing = false,
                     uiStyle = settings.uiStyle,
+                    dpadMode = settings.dpadMode,
                     hiddenButtonIds = settings.hiddenButtonIds,
                     layoutAdjustments = activeGamepadAdjustments,
                     onUpdateAdjustment = { btnId, adj ->
@@ -700,7 +705,7 @@ private fun OverlayRootContent(
             }
         }
 
-        // Settings-gated T (Turbo), HOLD, AFK, and NO TOUCH chips tucked cleanly below the middle icon
+        // Settings-gated T (Turbo), HOLD, AFK, NO TOUCH, TAB, REC/LOOP, AI PLAY, and ASK AI chips
         SpecialActionRow(
             settings = settings,
             onToggleTurbo = {
@@ -718,6 +723,33 @@ private fun OverlayRootContent(
             onToggleTouchOff = {
                 onVibrate()
                 ControllerSettingsStore.toggleTouchScreenOff()
+            },
+            onTapTab = {
+                onVibrate()
+                ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_TAB, true, "TAB")
+                ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_TAB, false, "TAB")
+            },
+            isMacroRecording = macroState.isRecording,
+            isMacroPlaying = macroState.isPlaying,
+            macroEventCount = macroState.recordedEventCount,
+            onToggleMacroRecord = {
+                onVibrate()
+                MacroRecorder.toggleRecording()
+            },
+            onToggleMacroPlay = {
+                onVibrate()
+                if (macroState.isPlaying) MacroRecorder.stopPlayback()
+                else MacroRecorder.playSelectedMacro(loop = true)
+            },
+            isGeminiRunning = geminiState.isRunning,
+            onToggleGemini = {
+                onVibrate()
+                GeminiAgentController.toggle(context)
+            },
+            isGeminiAsking = geminiState.isAsking,
+            onToggleGeminiAsk = {
+                onVibrate()
+                GeminiAgentController.toggleAsk(context)
             },
             modifier = Modifier
                 .align(Alignment.TopCenter)

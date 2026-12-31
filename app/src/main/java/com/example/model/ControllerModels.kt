@@ -32,6 +32,19 @@ enum class ControllerUiStyle(val displayName: String, val shortName: String, val
     )
 }
 
+enum class DpadMode(val displayName: String, val shortName: String, val description: String) {
+    BUTTONS(
+        displayName = "Button D-Pad",
+        shortName = "Buttons",
+        description = "4 separate directional buttons you tap individually"
+    ),
+    CONNECTED_SWIPE(
+        displayName = "Connected Swipe D-Pad",
+        shortName = "Swipe Cross",
+        description = "1 connected cross D-Pad you can smoothly swipe across with diagonals"
+    )
+}
+
 enum class ButtonId {
     DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT,
     BTN_A, BTN_B, BTN_X, BTN_Y,
@@ -215,6 +228,21 @@ data class ControllerSettings(
     val settingsButtonYFrac: Float = 0.88f,
     // Hidden gamepad buttons (toggled on/off in settings)
     val hiddenButtonIds: Set<ButtonId> = emptySet(),
+    // D-Pad style (separate buttons vs connected swipeable cross)
+    val dpadMode: DpadMode = DpadMode.BUTTONS,
+    // Quick TAB focus button on controller/overlay
+    val enableTabButton: Boolean = true,
+    // Desktop site browser settings
+    val desktopSiteMode: Boolean = true,
+    val browserHomeUrl: String = "https://www.google.com",
+    // Macro / Gesture loop recorder chip toggle
+    val enableMacroButton: Boolean = true,
+    // Gemini AI Vision Agent (Bring Your Own API Key - API not included)
+    val enableGeminiMode: Boolean = true,
+    val geminiApiKey: String = "",
+    val geminiModel: String = "gemini-2.5-flash",
+    val geminiPrompt: String = "Observe the screen and play/interact intelligently toward the goal.",
+    val geminiIntervalMs: Int = 1800,
     // Live runtime toggles (not persisted)
     val turboArmed: Boolean = false,
     val holdArmed: Boolean = false,
@@ -401,6 +429,56 @@ object ControllerSettingsStore {
 
     fun deselectAllButtons() {
         _settings.update { it.copy(hiddenButtonIds = ButtonId.entries.toSet()) }
+        persistSettings()
+    }
+
+    fun setDpadMode(mode: DpadMode) {
+        _settings.update { it.copy(dpadMode = mode) }
+        persistSettings()
+    }
+
+    fun setEnableTabButton(enabled: Boolean) {
+        _settings.update { it.copy(enableTabButton = enabled) }
+        persistSettings()
+    }
+
+    fun setDesktopSiteMode(enabled: Boolean) {
+        _settings.update { it.copy(desktopSiteMode = enabled) }
+        persistSettings()
+    }
+
+    fun setBrowserHomeUrl(url: String) {
+        _settings.update { it.copy(browserHomeUrl = url.trim().ifBlank { "https://www.google.com" }) }
+        persistSettings()
+    }
+
+    fun setEnableMacroButton(enabled: Boolean) {
+        _settings.update { it.copy(enableMacroButton = enabled) }
+        persistSettings()
+    }
+
+    fun setEnableGeminiMode(enabled: Boolean) {
+        _settings.update { it.copy(enableGeminiMode = enabled) }
+        persistSettings()
+    }
+
+    fun setGeminiApiKey(key: String) {
+        _settings.update { it.copy(geminiApiKey = key.trim()) }
+        persistSettings()
+    }
+
+    fun setGeminiModel(model: String) {
+        _settings.update { it.copy(geminiModel = model.trim().ifBlank { "gemini-2.5-flash" }) }
+        persistSettings()
+    }
+
+    fun setGeminiPrompt(prompt: String) {
+        _settings.update { it.copy(geminiPrompt = prompt) }
+        persistSettings()
+    }
+
+    fun setGeminiIntervalMs(ms: Int) {
+        _settings.update { it.copy(geminiIntervalMs = ms.coerceIn(700, 10000)) }
         persistSettings()
     }
 

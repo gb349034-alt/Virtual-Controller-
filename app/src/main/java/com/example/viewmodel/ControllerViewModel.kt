@@ -17,6 +17,12 @@ import com.example.model.ControllerSettingsStore
 import com.example.model.ControllerType
 import com.example.model.CustomControlItem
 import com.example.model.GamepadLayoutAdjustment
+import com.example.ai.GeminiAgentController
+import com.example.ai.GeminiAgentUiState
+import com.example.model.DpadMode
+import com.example.model.MacroRecorder
+import com.example.model.MacroUiState
+import com.example.model.RecordedMacro
 import com.example.model.SavedCustomLayout
 import com.example.service.OverlayControllerService
 import com.example.shizuku.ShizukuHelper
@@ -27,6 +33,8 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
     val shizukuState: StateFlow<ShizukuUiState> = ShizukuHelper.state
     val settings: StateFlow<ControllerSettings> = ControllerSettingsStore.settings
+    val macroState: StateFlow<MacroUiState> = MacroRecorder.state
+    val geminiState: StateFlow<GeminiAgentUiState> = GeminiAgentController.state
     val pcControls: StateFlow<List<CustomControlItem>> = ControllerSettingsStore.pcControls
     val kbmControls: StateFlow<List<CustomControlItem>> = ControllerSettingsStore.kbmControls
     val gamepadLayouts: StateFlow<Map<ControllerType, Map<ButtonId, GamepadLayoutAdjustment>>> =
@@ -275,6 +283,131 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun deselectAllButtons() {
         ControllerSettingsStore.deselectAllButtons()
+    }
+
+    // === D-Pad Mode, TAB Focus, Desktop Site Mode ===
+
+    fun setDpadMode(mode: DpadMode) {
+        ControllerSettingsStore.setDpadMode(mode)
+    }
+
+    fun setEnableTabButton(enabled: Boolean) {
+        ControllerSettingsStore.setEnableTabButton(enabled)
+    }
+
+    fun setDesktopSiteMode(enabled: Boolean) {
+        ControllerSettingsStore.setDesktopSiteMode(enabled)
+    }
+
+    fun setBrowserHomeUrl(url: String) {
+        ControllerSettingsStore.setBrowserHomeUrl(url)
+    }
+
+    fun sendTabFocusKey(shiftHeld: Boolean = false) {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        if (shiftHeld) {
+            ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_SHIFT_LEFT, true, "SHIFT")
+            ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_TAB, true, "TAB")
+            ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_TAB, false, "TAB")
+            ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_SHIFT_LEFT, false, "SHIFT")
+        } else {
+            ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_TAB, true, "TAB")
+            ShizukuHelper.sendKeyboardKey(android.view.KeyEvent.KEYCODE_TAB, false, "TAB")
+        }
+    }
+
+    // === Macro / Gesture Loop Recorder ===
+
+    fun setEnableMacroButton(enabled: Boolean) {
+        ControllerSettingsStore.setEnableMacroButton(enabled)
+    }
+
+    fun toggleMacroRecording(): RecordedMacro? {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        return MacroRecorder.toggleRecording()
+    }
+
+    fun stopMacroRecording(name: String? = null): RecordedMacro? {
+        return MacroRecorder.stopRecording(name)
+    }
+
+    fun playSelectedMacro(loop: Boolean? = null) {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        MacroRecorder.playSelectedMacro(loop)
+    }
+
+    fun playMacro(macro: RecordedMacro, loop: Boolean = macro.loopEnabled) {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        MacroRecorder.playMacro(macro, loop)
+    }
+
+    fun stopMacroPlayback() {
+        MacroRecorder.stopPlayback()
+    }
+
+    fun toggleMacroLoopFlag(macroId: String) {
+        MacroRecorder.toggleLoopFlag(macroId)
+    }
+
+    fun selectMacro(macroId: String) {
+        MacroRecorder.selectMacro(macroId)
+    }
+
+    fun deleteMacro(macroId: String) {
+        MacroRecorder.deleteMacro(macroId)
+    }
+
+    // === Gemini AI Mode (Bring Your Own API Key - API not included) ===
+
+    fun setEnableGeminiMode(enabled: Boolean) {
+        if (!enabled) GeminiAgentController.stop()
+        ControllerSettingsStore.setEnableGeminiMode(enabled)
+    }
+
+    fun setGeminiApiKey(key: String) {
+        ControllerSettingsStore.setGeminiApiKey(key)
+    }
+
+    fun setGeminiModel(model: String) {
+        ControllerSettingsStore.setGeminiModel(model)
+    }
+
+    fun setGeminiPrompt(prompt: String) {
+        ControllerSettingsStore.setGeminiPrompt(prompt)
+    }
+
+    fun setGeminiIntervalMs(ms: Int) {
+        ControllerSettingsStore.setGeminiIntervalMs(ms)
+    }
+
+    fun geminiTakeControl() {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        GeminiAgentController.takeControl(getApplication())
+    }
+
+    fun geminiStopControl() {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        GeminiAgentController.stop()
+    }
+
+    fun geminiToggleControl() {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        GeminiAgentController.toggle(getApplication())
+    }
+
+    fun geminiAskWhatToDo(question: String? = null) {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        GeminiAgentController.askWhatToDo(getApplication(), question)
+    }
+
+    fun geminiStopAsk() {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        GeminiAgentController.stopAsk()
+    }
+
+    fun geminiToggleAsk(question: String? = null) {
+        if (settings.value.hapticFeedback) triggerHaptic()
+        GeminiAgentController.toggleAsk(getApplication(), question)
     }
 
     fun saveCurrentLayoutAs(name: String): SavedCustomLayout {

@@ -83,12 +83,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Loop
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import com.example.model.ButtonId
 import com.example.model.ControllerProfile
 import com.example.model.ControllerType
 import com.example.model.ControllerUiStyle
+import com.example.model.DpadMode
 import com.example.ui.components.AfkKeyPickerDialog
 import com.example.ui.components.CustomInputSurface
 import com.example.ui.components.RetroPhoneSurface
@@ -101,13 +107,17 @@ import com.example.viewmodel.ControllerViewModel
 @Composable
 fun HomeScreen(
     viewModel: ControllerViewModel,
-    onNavigateStudio: () -> Unit
+    onNavigateStudio: () -> Unit,
+    onNavigateSettings: () -> Unit = {},
+    onNavigateBrowser: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val shizukuState by viewModel.shizukuState.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val macroState by viewModel.macroState.collectAsState()
+    val geminiState by viewModel.geminiState.collectAsState()
     val pcControls by viewModel.pcControls.collectAsState()
     val kbmControls by viewModel.kbmControls.collectAsState()
     val gamepadLayouts by viewModel.gamepadLayouts.collectAsState()
@@ -197,6 +207,12 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh status")
                     }
+                    IconButton(
+                        onClick = onNavigateSettings,
+                        modifier = Modifier.testTag("open_settings_button")
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = "Open settings")
+                    }
                 }
             )
         }
@@ -209,6 +225,242 @@ fun HomeScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // === QUICK ACTIONS BAR (Settings, Desktop Site, Macro REC, Gemini AI) ===
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onNavigateSettings,
+                    modifier = Modifier.testTag("quick_settings_button")
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Settings")
+                }
+                OutlinedButton(
+                    onClick = onNavigateBrowser,
+                    modifier = Modifier.testTag("quick_browser_button")
+                ) {
+                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Desktop Site")
+                }
+                OutlinedButton(
+                    onClick = { viewModel.toggleMacroRecording() },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (macroState.isRecording) Color(0xFFFF5252) else MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("quick_macro_rec_button")
+                ) {
+                    Icon(
+                        if (macroState.isRecording) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (macroState.isRecording) "Stop Rec (${macroState.recordedEventCount})" else "Rec Loop")
+                }
+                OutlinedButton(
+                    onClick = { viewModel.geminiToggleControl() },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (geminiState.isRunning) Color(0xFFFF5252) else MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("quick_gemini_toggle_button")
+                ) {
+                    Icon(
+                        if (geminiState.isRunning) Icons.Default.Stop else Icons.Default.SmartToy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (geminiState.isRunning) "Stop AI" else "AI Play")
+                }
+                OutlinedButton(
+                    onClick = { viewModel.geminiToggleAsk() },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (geminiState.isAsking) Color(0xFFFF5252) else MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("quick_gemini_ask_button")
+                ) {
+                    Icon(
+                        if (geminiState.isAsking) Icons.Default.Stop else Icons.Default.SmartToy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (geminiState.isAsking) "Stop Ask" else "Ask Gemini")
+                }
+            }
+
+            // === NEW FEATURES QUICK ACCESS CARD (visible right on Home) ===
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "D-Pad, Browser, Macros & Gemini",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        IconButton(
+                            onClick = onNavigateSettings,
+                            modifier = Modifier.testTag("card_open_settings_gear")
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = "Open all settings")
+                        }
+                    }
+
+                    // D-Pad Mode quick switch
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.dpadMode == DpadMode.BUTTONS,
+                            onClick = { viewModel.setDpadMode(DpadMode.BUTTONS) },
+                            label = { Text("Button D-Pad", fontSize = 12.sp) },
+                            modifier = Modifier.testTag("home_dpad_buttons_chip")
+                        )
+                        FilterChip(
+                            selected = settings.dpadMode == DpadMode.CONNECTED_SWIPE,
+                            onClick = { viewModel.setDpadMode(DpadMode.CONNECTED_SWIPE) },
+                            label = { Text("Swipe D-Pad", fontSize = 12.sp) },
+                            modifier = Modifier.testTag("home_dpad_swipe_chip")
+                        )
+                    }
+
+                    // Desktop Browser + TAB Focus + Macro Loop
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onNavigateBrowser,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_open_browser_button")
+                        ) {
+                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Desktop Site", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.sendTabFocusKey() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_tab_focus_button")
+                        ) {
+                            Text("TAB Focus", fontSize = 12.sp)
+                        }
+                    }
+
+                    // Macro recorder quick status & controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.toggleMacroRecording() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (macroState.isRecording) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_macro_rec_button")
+                        ) {
+                            Icon(
+                                if (macroState.isRecording) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (macroState.isRecording) "Stop (${macroState.recordedEventCount})" else "Rec Macro", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (macroState.isPlaying) viewModel.stopMacroPlayback()
+                                else viewModel.playSelectedMacro(loop = true)
+                            },
+                            enabled = macroState.isPlaying || macroState.macros.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_macro_loop_button")
+                        ) {
+                            Icon(
+                                if (macroState.isPlaying) Icons.Default.Stop else Icons.Default.Loop,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (macroState.isPlaying) "Stop Loop" else "Play Loop", fontSize = 12.sp)
+                        }
+                    }
+
+                    // Gemini AI quick Take Control, Ask Gemini & Stop
+                    Text(
+                        text = if (settings.geminiApiKey.isBlank()) {
+                            "Gemini AI: Add your own API key in Settings (API not included)"
+                        } else {
+                            "Gemini AI: ${geminiState.status}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.geminiTakeControl() },
+                            enabled = !geminiState.isRunning,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_gemini_take_control_button")
+                        ) {
+                            Text("Take Control", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.geminiAskWhatToDo() },
+                            enabled = !geminiState.isAsking,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_gemini_ask_button")
+                        ) {
+                            Text("Ask Gemini", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.geminiStopControl() },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
+                            modifier = Modifier.testTag("home_gemini_stop_button")
+                        ) {
+                            Text("Stop", fontSize = 12.sp)
+                        }
+                    }
+                    if (geminiState.lastAdvice.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Gemini says: ${geminiState.lastAdvice}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // === SHIZUKU STATUS & PERMISSION CARD ===
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -444,6 +696,7 @@ fun HomeScreen(
                                 scale = 0.85f,
                                 backgroundColor = Color.Black,
                                 uiStyle = settings.uiStyle,
+                                dpadMode = settings.dpadMode,
                                 hiddenButtonIds = settings.hiddenButtonIds,
                                 layoutAdjustments = gamepadLayouts[settings.type].orEmpty(),
                                 onButtonPress = { spec ->

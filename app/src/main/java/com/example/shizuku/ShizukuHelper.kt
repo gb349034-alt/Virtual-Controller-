@@ -15,6 +15,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import com.example.model.ControllerSettingsStore
 import com.example.model.ControllerType
+import com.example.model.MacroRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -180,6 +181,7 @@ object ShizukuHelper {
         val ctx = context.applicationContext
         appContext = ctx
         ControllerSettingsStore.init(ctx)
+        MacroRecorder.init(ctx)
         if (initialized.compareAndSet(false, true)) {
             try {
                 Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
@@ -593,9 +595,18 @@ object ShizukuHelper {
     /**
      * Sends real-time analog stick vectors (-1f..1f) for simultaneous Left & Right sticks.
      */
-    fun updateAnalogStick(isLeft: Boolean, x: Float, y: Float, deadzone: Float = 0.08f) {
+    fun updateAnalogStick(
+        isLeft: Boolean,
+        x: Float,
+        y: Float,
+        deadzone: Float = 0.08f,
+        record: Boolean = true
+    ) {
         val cleanX = if (kotlin.math.abs(x) < deadzone) 0f else x.coerceIn(-1f, 1f)
         val cleanY = if (kotlin.math.abs(y) < deadzone) 0f else y.coerceIn(-1f, 1f)
+        if (record) {
+            MacroRecorder.recordStick(isLeft, cleanX, cleanY)
+        }
 
         val snapshot = synchronized(axisLock) {
             if (isLeft) {
@@ -666,7 +677,7 @@ object ShizukuHelper {
     }
 
     fun releaseAnalogStick(isLeft: Boolean) {
-        updateAnalogStick(isLeft, 0f, 0f, deadzone = 0f)
+        updateAnalogStick(isLeft, 0f, 0f, deadzone = 0f, record = true)
         val targetSet = if (isLeft) activeLeftStickKeys else activeRightStickKeys
         synchronized(targetSet) { targetSet.clear() }
     }
@@ -816,7 +827,10 @@ object ShizukuHelper {
         }
     }
 
-    fun sendMouseMove(dx: Float, dy: Float, maxW: Float, maxH: Float) {
+    fun sendMouseMove(dx: Float, dy: Float, maxW: Float, maxH: Float, record: Boolean = true) {
+        if (record) {
+            MacroRecorder.recordMouseMove(dx, dy, maxW, maxH)
+        }
         val binder = remoteBinder
         if (binder == null) {
             if (hasPermission()) bindGamepadService()
@@ -840,7 +854,10 @@ object ShizukuHelper {
         }
     }
 
-    fun sendMouseButton(button: Int, pressed: Boolean, label: String) {
+    fun sendMouseButton(button: Int, pressed: Boolean, label: String, record: Boolean = true) {
+        if (record) {
+            MacroRecorder.recordMouseButton(button, pressed, label)
+        }
         val binder = remoteBinder
         if (binder != null) {
             scope.launch {
@@ -870,7 +887,10 @@ object ShizukuHelper {
         }
     }
 
-    fun sendMouseScroll(vScroll: Float) {
+    fun sendMouseScroll(vScroll: Float, record: Boolean = true) {
+        if (record) {
+            MacroRecorder.recordMouseScroll(vScroll)
+        }
         val binder = remoteBinder ?: return
         scope.launch {
             val data = Parcel.obtain()
@@ -917,12 +937,31 @@ object ShizukuHelper {
         }
     }
 
+    fun dispatchMacroAction(
+        actionType: com.example.model.ControlActionType,
+        keyCode: Int,
+        pressed: Boolean,
+        label: String
+    ) {
+        when (actionType) {
+            com.example.model.ControlActionType.GAMEPAD_BUTTON -> setButtonPressed(keyCode, pressed, label)
+            com.example.model.ControlActionType.KEYBOARD_KEY -> sendKeyboardKey(keyCode, pressed, label)
+            com.example.model.ControlActionType.MOUSE_LEFT -> sendMouseButton(1, pressed, "LMB", record = false)
+            com.example.model.ControlActionType.MOUSE_RIGHT -> sendMouseButton(2, pressed, "RMB", record = false)
+            com.example.model.ControlActionType.MOUSE_MIDDLE -> sendMouseButton(3, pressed, "MMB", record = false)
+            com.example.model.ControlActionType.MOUSE_SCROLL_UP -> if (pressed) sendMouseScroll(1f, record = false)
+            com.example.model.ControlActionType.MOUSE_SCROLL_DOWN -> if (pressed) sendMouseScroll(-1f, record = false)
+            else -> Unit
+        }
+    }
+
     fun handleActionPress(
         actionType: com.example.model.ControlActionType,
         keyCode: Int,
         label: String
     ) {
         if (actionType == com.example.model.ControlActionType.NONE) return
+        MacroRecorder.recordAction(actionType, keyCode, true, label)
         val settings = ControllerSettingsStore.settings.value
         val id = "${actionType.name}:$keyCode"
 
@@ -974,6 +1013,7 @@ object ShizukuHelper {
         label: String
     ) {
         if (actionType == com.example.model.ControlActionType.NONE) return
+        MacroRecorder.recordAction(actionType, keyCode, false, label)
         val id = "${actionType.name}:$keyCode"
 
         // If latched in HOLD mode, stay held!

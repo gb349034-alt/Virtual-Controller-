@@ -65,6 +65,7 @@ import com.example.model.ButtonSpec
 import com.example.model.ControlShape
 import com.example.model.ControllerProfile
 import com.example.model.ControllerUiStyle
+import com.example.model.DpadMode
 import com.example.model.FaceGlyph
 import com.example.model.GamepadLayoutAdjustment
 import kotlinx.coroutines.Job
@@ -104,6 +105,7 @@ fun VirtualControllerSurface(
     rightSideAsRightStick: Boolean = false,
     allowTextEditing: Boolean = true,
     uiStyle: ControllerUiStyle = ControllerUiStyle.GEFORCE_NOW,
+    dpadMode: DpadMode = DpadMode.BUTTONS,
     hiddenButtonIds: Set<ButtonId> = emptySet(),
     layoutAdjustments: Map<ButtonId, GamepadLayoutAdjustment> = emptyMap(),
     onUpdateAdjustment: ((ButtonId, GamepadLayoutAdjustment) -> Unit)? = null,
@@ -595,43 +597,72 @@ fun VirtualControllerSurface(
                         )
                     }
 
-                    // --- LEFT-CENTER: Pointed Home-Plate D-Pad Cross ---
+                    // --- LEFT-CENTER: D-Pad (Connected Swipe Cross OR Separate Pointed Tiles) ---
                     val ghDpadCenterX = (ghLeftStickStart + ghStickSize + (86f * u).dp)
                         .coerceAtMost(this@BoxWithConstraints.maxWidth * 0.36f)
-                    val ghDpadItems = listOf(
-                        Triple(profile.dpadUp, ChevronDirection.UP, Triple(ghDpadCenterX - ghDpadW / 2f, ghStickCenterY - ghDpadArm - ghDpadH / 2f, ghDpadW to ghDpadH)),
-                        Triple(profile.dpadDown, ChevronDirection.DOWN, Triple(ghDpadCenterX - ghDpadW / 2f, ghStickCenterY + ghDpadArm - ghDpadH / 2f, ghDpadW to ghDpadH)),
-                        Triple(profile.dpadLeft, ChevronDirection.LEFT, Triple(ghDpadCenterX - ghDpadArm - ghDpadH / 2f, ghStickCenterY - ghDpadW / 2f, ghDpadH to ghDpadW)),
-                        Triple(profile.dpadRight, ChevronDirection.RIGHT, Triple(ghDpadCenterX + ghDpadArm - ghDpadH / 2f, ghStickCenterY - ghDpadW / 2f, ghDpadH to ghDpadW))
-                    )
-                    ghDpadItems.forEach { (spec, dir, geom) ->
-                        val (px, py, dims) = geom
-                        val adj = adjFor(spec.id)
-                        EditableGamepadControl(
-                            buttonId = spec.id,
-                            label = adj.customLabel ?: "D-Pad ${spec.label}",
-                            adjustment = adj,
-                            editMode = editMode,
-                            isSelected = selectedEditId == spec.id,
-                            boxWPx = boxWPx,
-                            boxHPx = boxHPx,
-                            onSelect = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.DPAD_TILE },
-                            onTapEdit = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.DPAD_TILE; showButtonEditor = true },
-                            onUpdate = onUpdateAdjustment,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = px, y = py)
-                        ) {
-                            GamehubDpadButton(
-                                spec = spec,
-                                direction = dir,
-                                width = dims.first * adj.sizeScale * adj.widthRatio,
-                                height = dims.second * adj.sizeScale,
-                                shapeOverride = adj.shape,
-                                customLabel = adj.customLabel,
-                                onPress = { onButtonPress(spec) },
-                                onRelease = { onButtonRelease(spec) }
-                            )
+                    if (dpadMode == DpadMode.CONNECTED_SWIPE && !editMode) {
+                        val anyDpadVisible = listOf(
+                            ButtonId.DPAD_UP, ButtonId.DPAD_DOWN, ButtonId.DPAD_LEFT, ButtonId.DPAD_RIGHT
+                        ).any { !hiddenButtonIds.contains(it) }
+                        if (anyDpadVisible) {
+                            val crossAdj = adjFor(ButtonId.DPAD_UP)
+                            val crossSize = ((ghDpadArm.value * 2f + ghDpadH.value) * crossAdj.sizeScale).coerceAtLeast(108f).dp
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = ghDpadCenterX - crossSize / 2f, y = ghStickCenterY - crossSize / 2f)
+                                    .offset {
+                                        IntOffset(
+                                            x = (crossAdj.offsetXFrac * boxWPx).roundToInt(),
+                                            y = (crossAdj.offsetYFrac * boxHPx).roundToInt()
+                                        )
+                                    }
+                            ) {
+                                SwipeableConnectedDpad(
+                                    size = crossSize,
+                                    isGamehubStyle = true,
+                                    profile = profile,
+                                    onButtonPress = onButtonPress,
+                                    onButtonRelease = onButtonRelease
+                                )
+                            }
+                        }
+                    } else {
+                        val ghDpadItems = listOf(
+                            Triple(profile.dpadUp, ChevronDirection.UP, Triple(ghDpadCenterX - ghDpadW / 2f, ghStickCenterY - ghDpadArm - ghDpadH / 2f, ghDpadW to ghDpadH)),
+                            Triple(profile.dpadDown, ChevronDirection.DOWN, Triple(ghDpadCenterX - ghDpadW / 2f, ghStickCenterY + ghDpadArm - ghDpadH / 2f, ghDpadW to ghDpadH)),
+                            Triple(profile.dpadLeft, ChevronDirection.LEFT, Triple(ghDpadCenterX - ghDpadArm - ghDpadH / 2f, ghStickCenterY - ghDpadW / 2f, ghDpadH to ghDpadW)),
+                            Triple(profile.dpadRight, ChevronDirection.RIGHT, Triple(ghDpadCenterX + ghDpadArm - ghDpadH / 2f, ghStickCenterY - ghDpadW / 2f, ghDpadH to ghDpadW))
+                        )
+                        ghDpadItems.forEach { (spec, dir, geom) ->
+                            val (px, py, dims) = geom
+                            val adj = adjFor(spec.id)
+                            EditableGamepadControl(
+                                buttonId = spec.id,
+                                label = adj.customLabel ?: "D-Pad ${spec.label}",
+                                adjustment = adj,
+                                editMode = editMode,
+                                isSelected = selectedEditId == spec.id,
+                                boxWPx = boxWPx,
+                                boxHPx = boxHPx,
+                                onSelect = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.DPAD_TILE },
+                                onTapEdit = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.DPAD_TILE; showButtonEditor = true },
+                                onUpdate = onUpdateAdjustment,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = px, y = py)
+                            ) {
+                                GamehubDpadButton(
+                                    spec = spec,
+                                    direction = dir,
+                                    width = dims.first * adj.sizeScale * adj.widthRatio,
+                                    height = dims.second * adj.sizeScale,
+                                    shapeOverride = adj.shape,
+                                    customLabel = adj.customLabel,
+                                    onPress = { onButtonPress(spec) },
+                                    onRelease = { onButtonRelease(spec) }
+                                )
+                            }
                         }
                     }
 
@@ -996,40 +1027,69 @@ fun VirtualControllerSurface(
                 )
             }
 
-            // === LEFT D-PAD DIAMOND ===
-            val dpadSpecs = listOf(
-                Triple(profile.dpadUp, ChevronDirection.UP, Pair(dpadCenterX - dpadBtnSize / 2f, dpadCenterY - dpadArmOffset - dpadBtnSize / 2f)),
-                Triple(profile.dpadDown, ChevronDirection.DOWN, Pair(dpadCenterX - dpadBtnSize / 2f, dpadCenterY + dpadArmOffset - dpadBtnSize / 2f)),
-                Triple(profile.dpadLeft, ChevronDirection.LEFT, Pair(dpadCenterX - dpadArmOffset - dpadBtnSize / 2f, dpadCenterY - dpadBtnSize / 2f)),
-                Triple(profile.dpadRight, ChevronDirection.RIGHT, Pair(dpadCenterX + dpadArmOffset - dpadBtnSize / 2f, dpadCenterY - dpadBtnSize / 2f))
-            )
-            dpadSpecs.forEach { (spec, dir, pos) ->
-                val adj = adjFor(spec.id)
-                EditableGamepadControl(
-                    buttonId = spec.id,
-                    label = adj.customLabel ?: "D-Pad ${spec.label}",
-                    adjustment = adj,
-                    editMode = editMode,
-                    isSelected = selectedEditId == spec.id,
-                    boxWPx = boxWPx,
-                    boxHPx = boxHPx,
-                    onSelect = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.CIRCLE },
-                    onTapEdit = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.CIRCLE; showButtonEditor = true },
-                    onUpdate = onUpdateAdjustment,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(x = pos.first, y = pos.second)
-                ) {
-                    DpadChevronButton(
-                        spec = spec,
-                        direction = dir,
-                        size = (dpadBtnSize * adj.sizeScale).coerceAtLeast(42.dp),
-                        widthRatio = adj.widthRatio,
-                        shapeOverride = adj.shape,
-                        customLabel = adj.customLabel,
-                        onPress = { onButtonPress(spec) },
-                        onRelease = { onButtonRelease(spec) }
-                    )
+            // === LEFT D-PAD (Connected Swipe Cross OR Separate Diamond Buttons) ===
+            if (dpadMode == DpadMode.CONNECTED_SWIPE && !editMode) {
+                val anyDpadVisible = listOf(
+                    ButtonId.DPAD_UP, ButtonId.DPAD_DOWN, ButtonId.DPAD_LEFT, ButtonId.DPAD_RIGHT
+                ).any { !hiddenButtonIds.contains(it) }
+                if (anyDpadVisible) {
+                    val crossAdj = adjFor(ButtonId.DPAD_UP)
+                    val crossSize = ((dpadArmOffset.value * 2f + dpadBtnSize.value) * crossAdj.sizeScale).coerceAtLeast(116f).dp
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = dpadCenterX - crossSize / 2f, y = dpadCenterY - crossSize / 2f)
+                            .offset {
+                                IntOffset(
+                                    x = (crossAdj.offsetXFrac * boxWPx).roundToInt(),
+                                    y = (crossAdj.offsetYFrac * boxHPx).roundToInt()
+                                )
+                            }
+                    ) {
+                        SwipeableConnectedDpad(
+                            size = crossSize,
+                            isGamehubStyle = false,
+                            profile = profile,
+                            onButtonPress = onButtonPress,
+                            onButtonRelease = onButtonRelease
+                        )
+                    }
+                }
+            } else {
+                val dpadSpecs = listOf(
+                    Triple(profile.dpadUp, ChevronDirection.UP, Pair(dpadCenterX - dpadBtnSize / 2f, dpadCenterY - dpadArmOffset - dpadBtnSize / 2f)),
+                    Triple(profile.dpadDown, ChevronDirection.DOWN, Pair(dpadCenterX - dpadBtnSize / 2f, dpadCenterY + dpadArmOffset - dpadBtnSize / 2f)),
+                    Triple(profile.dpadLeft, ChevronDirection.LEFT, Pair(dpadCenterX - dpadArmOffset - dpadBtnSize / 2f, dpadCenterY - dpadBtnSize / 2f)),
+                    Triple(profile.dpadRight, ChevronDirection.RIGHT, Pair(dpadCenterX + dpadArmOffset - dpadBtnSize / 2f, dpadCenterY - dpadBtnSize / 2f))
+                )
+                dpadSpecs.forEach { (spec, dir, pos) ->
+                    val adj = adjFor(spec.id)
+                    EditableGamepadControl(
+                        buttonId = spec.id,
+                        label = adj.customLabel ?: "D-Pad ${spec.label}",
+                        adjustment = adj,
+                        editMode = editMode,
+                        isSelected = selectedEditId == spec.id,
+                        boxWPx = boxWPx,
+                        boxHPx = boxHPx,
+                        onSelect = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.CIRCLE },
+                        onTapEdit = { selectedEditId = spec.id; selectedEditLabel = "D-Pad ${spec.label}"; selectedDefaultShape = ControlShape.CIRCLE; showButtonEditor = true },
+                        onUpdate = onUpdateAdjustment,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = pos.first, y = pos.second)
+                    ) {
+                        DpadChevronButton(
+                            spec = spec,
+                            direction = dir,
+                            size = (dpadBtnSize * adj.sizeScale).coerceAtLeast(42.dp),
+                            widthRatio = adj.widthRatio,
+                            shapeOverride = adj.shape,
+                            customLabel = adj.customLabel,
+                            onPress = { onButtonPress(spec) },
+                            onRelease = { onButtonRelease(spec) }
+                        )
+                    }
                 }
             }
 
@@ -1886,3 +1946,187 @@ private fun AnalogJoystickControl(
         }
     }
 }
+
+/**
+ * Normal connected 4/8-way cross D-Pad that you can smoothly slide/swipe your thumb across.
+ * Supports simultaneous diagonals (e.g., Up+Right, Down+Left) and works in both
+ * GeForce NOW and Gamehub Emulator visual styles.
+ */
+@Composable
+private fun SwipeableConnectedDpad(
+    size: Dp,
+    isGamehubStyle: Boolean,
+    profile: ControllerProfile,
+    onButtonPress: (ButtonSpec) -> Unit,
+    onButtonRelease: (ButtonSpec) -> Unit
+) {
+    var activeDirs by remember { mutableStateOf(setOf<ChevronDirection>()) }
+    val latestOnPress by rememberUpdatedState(onButtonPress)
+    val latestOnRelease by rememberUpdatedState(onButtonRelease)
+
+    fun specFor(dir: ChevronDirection): ButtonSpec = when (dir) {
+        ChevronDirection.UP -> profile.dpadUp
+        ChevronDirection.DOWN -> profile.dpadDown
+        ChevronDirection.LEFT -> profile.dpadLeft
+        ChevronDirection.RIGHT -> profile.dpadRight
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .testTag("connected_swipe_dpad")
+            .semantics { contentDescription = "Connected swipeable D-Pad" }
+            .pointerInput(profile.type) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.type == PointerType.Mouse) return@awaitEachGesture
+                    down.consume()
+
+                    val cx = this.size.width / 2f
+                    val cy = this.size.height / 2f
+                    val deadzone = minOf(this.size.width, this.size.height) * 0.08f
+                    val diagThreshold = 0.38f
+
+                    fun detectDirs(pos: Offset): Set<ChevronDirection> {
+                        val dx = pos.x - cx
+                        val dy = pos.y - cy
+                        val dist = hypot(dx, dy)
+                        if (dist < deadzone) return emptySet()
+                        val nx = dx / dist
+                        val ny = dy / dist
+                        return buildSet {
+                            if (ny < -diagThreshold) add(ChevronDirection.UP)
+                            if (ny > diagThreshold) add(ChevronDirection.DOWN)
+                            if (nx < -diagThreshold) add(ChevronDirection.LEFT)
+                            if (nx > diagThreshold) add(ChevronDirection.RIGHT)
+                        }
+                    }
+
+                    var currentDirs = detectDirs(down.position)
+                    activeDirs = currentDirs
+                    currentDirs.forEach { latestOnPress(specFor(it)) }
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) {
+                            ch.consume()
+                            break
+                        }
+                        val nextDirs = detectDirs(ch.position)
+                        if (nextDirs != currentDirs) {
+                            (currentDirs - nextDirs).forEach { latestOnRelease(specFor(it)) }
+                            (nextDirs - currentDirs).forEach { latestOnPress(specFor(it)) }
+                            currentDirs = nextDirs
+                            activeDirs = nextDirs
+                        }
+                        ch.consume()
+                    }
+
+                    currentDirs.forEach { latestOnRelease(specFor(it)) }
+                    activeDirs = emptySet()
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val arm = w * 0.36f
+            val left = (w - arm) / 2f
+            val right = left + arm
+            val top = (h - arm) / 2f
+            val bottom = top + arm
+
+            val crossPath = Path().apply {
+                moveTo(left, 0f)
+                lineTo(right, 0f)
+                lineTo(right, top)
+                lineTo(w, top)
+                lineTo(w, bottom)
+                lineTo(right, bottom)
+                lineTo(right, h)
+                lineTo(left, h)
+                lineTo(left, bottom)
+                lineTo(0f, bottom)
+                lineTo(0f, top)
+                lineTo(left, top)
+                close()
+            }
+
+            val baseFill = if (isGamehubStyle) Color(0x55202533) else IdleFillColor
+            val borderCol = if (isGamehubStyle) Color(0x99DCDFE6) else OutlineColor.copy(alpha = 0.9f)
+            drawPath(crossPath, baseFill)
+
+            // Active arm highlights for smooth swipe feedback
+            val highlight = Color.White.copy(alpha = if (isGamehubStyle) 0.42f else 0.36f)
+            if (activeDirs.contains(ChevronDirection.UP)) {
+                drawRect(highlight, topLeft = Offset(left, 0f), size = Size(arm, top + 6f))
+            }
+            if (activeDirs.contains(ChevronDirection.DOWN)) {
+                drawRect(highlight, topLeft = Offset(left, bottom - 6f), size = Size(arm, h - bottom + 6f))
+            }
+            if (activeDirs.contains(ChevronDirection.LEFT)) {
+                drawRect(highlight, topLeft = Offset(0f, top), size = Size(left + 6f, arm))
+            }
+            if (activeDirs.contains(ChevronDirection.RIGHT)) {
+                drawRect(highlight, topLeft = Offset(right - 6f, top), size = Size(w - right + 6f, arm))
+            }
+
+            drawPath(crossPath, borderCol, style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round))
+
+            // Center pivot circle
+            drawCircle(
+                color = if (activeDirs.isEmpty()) borderCol.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.7f),
+                radius = arm * 0.24f,
+                center = Offset(w / 2f, h / 2f),
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+
+            // Crisp directional chevron arrows on each arm
+            val arrowLen = arm * 0.26f
+            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val upColor = if (activeDirs.contains(ChevronDirection.UP)) Color.White else GlyphColor.copy(alpha = 0.85f)
+            val downColor = if (activeDirs.contains(ChevronDirection.DOWN)) Color.White else GlyphColor.copy(alpha = 0.85f)
+            val leftColor = if (activeDirs.contains(ChevronDirection.LEFT)) Color.White else GlyphColor.copy(alpha = 0.85f)
+            val rightColor = if (activeDirs.contains(ChevronDirection.RIGHT)) Color.White else GlyphColor.copy(alpha = 0.85f)
+
+            // UP arrow
+            drawPath(
+                Path().apply {
+                    moveTo(w / 2f - arrowLen, top * 0.62f)
+                    lineTo(w / 2f, top * 0.30f)
+                    lineTo(w / 2f + arrowLen, top * 0.62f)
+                },
+                upColor, style = stroke
+            )
+            // DOWN arrow
+            drawPath(
+                Path().apply {
+                    moveTo(w / 2f - arrowLen, bottom + (h - bottom) * 0.38f)
+                    lineTo(w / 2f, bottom + (h - bottom) * 0.70f)
+                    lineTo(w / 2f + arrowLen, bottom + (h - bottom) * 0.38f)
+                },
+                downColor, style = stroke
+            )
+            // LEFT arrow
+            drawPath(
+                Path().apply {
+                    moveTo(left * 0.62f, h / 2f - arrowLen)
+                    lineTo(left * 0.30f, h / 2f)
+                    lineTo(left * 0.62f, h / 2f + arrowLen)
+                },
+                leftColor, style = stroke
+            )
+            // RIGHT arrow
+            drawPath(
+                Path().apply {
+                    moveTo(right + (w - right) * 0.38f, h / 2f - arrowLen)
+                    lineTo(right + (w - right) * 0.70f, h / 2f)
+                    lineTo(right + (w - right) * 0.38f, h / 2f + arrowLen)
+                },
+                rightColor, style = stroke
+            )
+        }
+    }
+}
+
