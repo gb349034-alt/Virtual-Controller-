@@ -410,6 +410,10 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         GeminiAgentController.toggleAsk(getApplication(), question)
     }
 
+    fun fetchGeminiModels() {
+        GeminiAgentController.fetchAvailableModels()
+    }
+
     fun saveCurrentLayoutAs(name: String): SavedCustomLayout {
         return ControllerSettingsStore.saveCurrentLayoutAs(name)
     }

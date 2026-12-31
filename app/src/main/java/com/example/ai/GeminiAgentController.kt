@@ -27,9 +27,18 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class GeminiModelOption(
+    val id: String,
+    val displayName: String,
+    val isFromApi: Boolean = false
+)
+
 data class GeminiAgentUiState(
     val isRunning: Boolean = false,
     val isAsking: Boolean = false,
+    val isLoadingModels: Boolean = false,
+    val availableModels: List<GeminiModelOption> = GeminiAgentController.DEFAULT_MODELS,
+    val modelsStatus: String = "Showing built-in models — add API key and tap Load All Models to sync every model from Google",
     val status: String = "Idle — add your Gemini API key (not included) and tap Take Control or Ask Gemini",
     val lastAction: String = "",
     val lastReasoning: String = "",
@@ -46,17 +55,37 @@ data class GeminiAgentUiState(
  * - Supports TWO modes, each with an immediate Stop button:
  *   1) Take Control: sends screen + goal prompt, parses JSON actions, executes via ShizukuHelper.
  *   2) Ask Gemini What to Do: sends screen + question, returns plain-language advice without touching controls.
+ * - Also supports fetching EVERY generateContent-capable Gemini model from the user's API key.
  */
 object GeminiAgentController {
     private const val TAG = "GeminiAgent"
 
+    val DEFAULT_MODELS: List<GeminiModelOption> = listOf(
+        GeminiModelOption("gemini-3.8-flash", "Gemini 3.8 Flash"),
+        GeminiModelOption("gemini-3.6-flash", "Gemini 3.6 Flash"),
+        GeminiModelOption("gemini-3.5-flash", "Gemini 3.5 Flash"),
+        GeminiModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
+        GeminiModelOption("gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview"),
+        GeminiModelOption("gemini-3.0-flash", "Gemini 3.0 Flash"),
+        GeminiModelOption("gemini-3.0-pro", "Gemini 3.0 Pro"),
+        GeminiModelOption("gemini-2.5-flash", "Gemini 2.5 Flash"),
+        GeminiModelOption("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite"),
+        GeminiModelOption("gemini-2.5-pro", "Gemini 2.5 Pro"),
+        GeminiModelOption("gemini-flash-latest", "Gemini Flash (Latest)"),
+        GeminiModelOption("gemini-flash-lite-latest", "Gemini Flash-Lite (Latest)"),
+        GeminiModelOption("gemini-pro-latest", "Gemini Pro (Latest)")
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var agentJob: Job? = null
     private var askJob: Job? = null
+    private var modelsJob: Job? = null
     @Volatile
     private var activeAskConnection: HttpURLConnection? = null
     @Volatile
     private var activeAgentConnection: HttpURLConnection? = null
+    @Volatile
+    private var activeModelsConnection: HttpURLConnection? = null
 
     private val _state = MutableStateFlow(GeminiAgentUiState())
     val state: StateFlow<GeminiAgentUiState> = _state.asStateFlow()
@@ -306,6 +335,143 @@ object GeminiAgentController {
         if (_state.value.isAsking) stopAsk() else askWhatToDo(context, customQuestion)
     }
 
+    /**
+     * Fetches every Gemini model available for the user's API key via the live
+     * `GET /v1beta/models` endpoint (with pagination) so newer releases like 3.5/3.6/3.8 Flash
+     * or previews are never missing.
+     */
+    fun fetchAvailableModels() {
+        val apiKey = ControllerSettingsStore.settings.value.geminiApiKey.trim()
+        if (apiKey.isEmpty()) {
+            _state.update {
+                it.copy(
+                    isLoadingModels = false,
+                    modelsStatus = "Paste your Gemini API key first, then tap Load All Models."
+                )
+            }
+            return
+        }
+
+        modelsJob?.cancel()
+        runCatching { activeModelsConnection?.disconnect() }
+        _state.update {
+            it.copy(
+                isLoadingModels = true,
+                modelsStatus = "Fetching all Gemini models from Google..."
+            )
+        }
+
+        modelsJob = scope.launch {
+            val fetched = linkedMapOf<String, GeminiModelOption>()
+            try {
+                var pageToken: String? = null
+                var pages = 0
+                do {
+                    val encodedToken = if (!pageToken.isNullOrBlank()) {
+                        "&pageToken=" + java.net.URLEncoder.encode(pageToken, "UTF-8")
+                    } else {
+                        ""
+                    }
+                    val endpoint = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=$apiKey$encodedToken"
+                    val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 15000
+                        readTimeout = 20000
+                    }
+                    activeModelsConnection = conn
+                    try {
+                        val code = conn.responseCode
+                        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) {
+                            val errMsg = runCatching {
+                                JSONObject(body).optJSONObject("error")?.optString("message")
+                            }.getOrNull() ?: "HTTP $code"
+                            _state.update {
+                                it.copy(
+                                    isLoadingModels = false,
+                                    modelsStatus = "Could not load models ($code): $errMsg"
+                                )
+                            }
+                            return@launch
+                        }
+
+                        val root = JSONObject(body)
+                        val arr = root.optJSONArray("models") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val m = arr.optJSONObject(i) ?: continue
+                            val rawName = m.optString("name", "")
+                            val cleanId = rawName.removePrefix("models/").trim()
+                            if (cleanId.isEmpty()) continue
+
+                            val methods = m.optJSONArray("supportedGenerationMethods")
+                            var supportsGenerate = false
+                            if (methods != null) {
+                                for (j in 0 until methods.length()) {
+                                    if (methods.optString(j) == "generateContent") {
+                                        supportsGenerate = true
+                                        break
+                                    }
+                                }
+                            }
+                            if (!supportsGenerate) continue
+
+                            val display = m.optString("displayName", cleanId).ifBlank { cleanId }
+                            if (cleanId.contains("gemini", ignoreCase = true) ||
+                                display.contains("gemini", ignoreCase = true)
+                            ) {
+                                fetched[cleanId] = GeminiModelOption(
+                                    id = cleanId,
+                                    displayName = display,
+                                    isFromApi = true
+                                )
+                            }
+                        }
+
+                        pageToken = root.optString("nextPageToken", "").takeIf { it.isNotBlank() }
+                        pages++
+                    } finally {
+                        if (activeModelsConnection === conn) activeModelsConnection = null
+                        conn.disconnect()
+                    }
+                } while (pageToken != null && pages < 5 && isActive)
+
+                if (fetched.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            isLoadingModels = false,
+                            modelsStatus = "API returned no generateContent Gemini models. Keeping built-in list."
+                        )
+                    }
+                    return@launch
+                }
+
+                // Put live API models first (sorted newest-first by ID), then any missing built-in entries
+                val merged = linkedMapOf<String, GeminiModelOption>()
+                fetched.values
+                    .sortedByDescending { it.id }
+                    .forEach { merged[it.id] = it }
+                DEFAULT_MODELS.forEach { merged.putIfAbsent(it.id, it) }
+
+                _state.update {
+                    it.copy(
+                        isLoadingModels = false,
+                        availableModels = merged.values.toList(),
+                        modelsStatus = "Loaded ${fetched.size} live Gemini models from your API key (${merged.size} total shown)."
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                _state.update {
+                    it.copy(
+                        isLoadingModels = false,
+                        modelsStatus = "Failed loading models: ${t.localizedMessage ?: "Network error"}"
+                    )
+                }
+            }
+        }
+    }
+
     private fun captureScreenBase64Jpeg(): String? {
         return try {
             val method = Shizuku::class.java.getDeclaredMethod(
@@ -338,7 +504,7 @@ object GeminiAgentController {
         goalPrompt: String,
         imageBase64Jpeg: String
     ): JSONObject? {
-        val safeModel = model.trim().ifBlank { "gemini-2.5-flash" }
+        val safeModel = model.trim().removePrefix("models/").trim().ifBlank { "gemini-2.5-flash" }
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -446,7 +612,7 @@ object GeminiAgentController {
         question: String,
         imageBase64Jpeg: String?
     ): String? {
-        val safeModel = model.trim().ifBlank { "gemini-2.5-flash" }
+        val safeModel = model.trim().removePrefix("models/").trim().ifBlank { "gemini-2.5-flash" }
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=$apiKey"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
@@ -471,14 +472,62 @@ fun SettingsScreen(
                             .testTag("settings_gemini_api_key_input")
                     )
 
-                    Text("Model", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("gemini-2.5-flash", "gemini-2.5-pro").forEach { model ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Gemini Model (${geminiState.availableModels.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        OutlinedButton(
+                            onClick = { viewModel.fetchGeminiModels() },
+                            enabled = !geminiState.isLoadingModels,
+                            modifier = Modifier.testTag("settings_gemini_fetch_models_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Load all Gemini models from API",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (geminiState.isLoadingModels) "Loading..." else "Load All Models",
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Text(
+                        text = geminiState.modelsStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = settings.geminiModel,
+                        onValueChange = { viewModel.setGeminiModel(it) },
+                        label = { Text("Selected / Custom Model ID") },
+                        placeholder = { Text("e.g. gemini-3.5-flash") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_gemini_model_input")
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        geminiState.availableModels.forEach { option ->
                             FilterChip(
-                                selected = settings.geminiModel == model,
-                                onClick = { viewModel.setGeminiModel(model) },
-                                label = { Text(model, fontSize = 11.sp) },
-                                modifier = Modifier.testTag("settings_gemini_model_$model")
+                                selected = settings.geminiModel.trim() == option.id,
+                                onClick = { viewModel.setGeminiModel(option.id) },
+                                label = { Text(option.displayName, fontSize = 11.sp, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier.testTag("settings_gemini_model_${option.id}")
                             )
                         }
                     }
